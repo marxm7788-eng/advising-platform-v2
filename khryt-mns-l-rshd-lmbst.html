@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>خريطة منصة الإرشاد المبسطة</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Readex+Pro:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#edf2f0; --surface:#ffffff; --surface2:#f4f8f6;
+    --ink:#13211d; --muted:#5a6d66; --line:#d7e2dd;
+    --teal:#0e7c6b; --teal-soft:#dff0eb;
+    --navy:#17456b; --navy-soft:#e0ebf4;
+    --amber:#d98a1f; --amber-soft:#fbeed7;
+    --blue:#2f7fc4; --blue-soft:#e1eef9;
+    --red:#cf4b45; --red-soft:#fbe7e5;
+    --green:#2e9e5b; --green-soft:#e2f3e8;
+    --shadow:0 10px 28px rgba(19,33,29,.09);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0d1513; --surface:#17211e; --surface2:#1c2925;
+      --ink:#e8f1ed; --muted:#9db3aa; --line:#2a3a35;
+      --teal:#35b79e; --teal-soft:#173b34;
+      --navy:#7db3dd; --navy-soft:#1b3049;
+      --amber:#eda93f; --amber-soft:#3d2f14;
+      --blue:#6db1e6; --blue-soft:#1a324a;
+      --red:#e8837d; --red-soft:#402220;
+      --green:#5cc487; --green-soft:#1c3a29;
+      --shadow:0 10px 28px rgba(0,0,0,.35);
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"IBM Plex Sans Arabic",system-ui,sans-serif;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  h1,h2,h3{font-family:"Readex Pro","IBM Plex Sans Arabic",sans-serif;margin:0}
+  button{font-family:inherit;cursor:pointer;min-height:2.25rem}
+  button:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+  .wrap{max-width:1020px;margin:0 auto;padding:20px 16px 40px}
+
+  /* ---------- intro ---------- */
+  .intro{text-align:center;padding:6px 0 4px}
+  .intro h1{font-size:clamp(24px,5.4vw,38px);line-height:1.35;font-weight:700}
+  .intro h1 .hl{color:var(--teal)}
+  .intro p{margin:8px auto 0;color:var(--muted);font-size:clamp(14px,3.6vw,17px);max-width:620px;line-height:1.8}
+  .legend{display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:center;margin:16px 0 4px;font-size:13px;color:var(--muted)}
+  .legend span{display:inline-flex;align-items:center;gap:7px}
+  .legend svg{flex:none}
+
+  /* ---------- controls ---------- */
+  .controls{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:18px 0 12px}
+  .btn{
+    border:1.5px solid var(--line);background:var(--surface);color:var(--ink);
+    border-radius:999px;padding:9px 20px;font-size:15px;font-weight:600;
+    display:inline-flex;align-items:center;gap:8px;transition:border-color .2s,background .2s;
+  }
+  .btn:hover{border-color:var(--teal)}
+  .btn.primary{background:var(--teal);border-color:var(--teal);color:#fff}
+  @media (prefers-color-scheme: dark){.btn.primary{color:#08120f}}
+  .btn[aria-pressed="true"]{background:var(--red-soft);border-color:var(--red);color:var(--red)}
+  .caption{
+    text-align:center;font-size:clamp(15px,4vw,18px);font-weight:600;min-height:30px;
+    margin:4px auto 14px;max-width:680px;line-height:1.7;
+  }
+  .caption .num{
+    display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;
+    background:var(--amber);color:#fff;font-size:14px;margin-inline-end:8px;vertical-align:-6px;
+  }
+  .dots{display:flex;gap:6px;justify-content:center;margin:-6px 0 16px}
+  .dots i{width:9px;height:9px;border-radius:50%;background:var(--line);transition:background .3s,transform .3s}
+  .dots i.on{background:var(--amber);transform:scale(1.35)}
+  .dots i.done{background:var(--teal)}
+
+  /* ---------- diagram ---------- */
+  .board{
+    background:var(--surface);border:1px solid var(--line);border-radius:24px;
+    box-shadow:var(--shadow);padding:clamp(14px,3.5vw,30px);
+  }
+  .map{
+    direction:ltr;
+    display:grid;
+    grid-template-columns:1fr 40px 1fr 40px 1fr;
+    grid-template-rows:auto 44px auto 44px auto;
+    align-items:stretch;
+  }
+  .node{
+    direction:rtl;position:relative;border:2px solid var(--line);background:var(--surface2);
+    border-radius:18px;padding:14px 8px 12px;text-align:center;color:var(--ink);
+    display:flex;flex-direction:column;align-items:center;gap:5px;width:100%;
+    transition:border-color .25s,box-shadow .25s,transform .25s,background .25s;
+  }
+  .node:hover{border-color:var(--teal)}
+  .node .ic{
+    width:46px;height:46px;border-radius:50%;display:grid;place-items:center;flex:none;
+  }
+  .node .ic svg{width:24px;height:24px}
+  .node .name{font-family:"Readex Pro",sans-serif;font-weight:700;font-size:clamp(14px,3.8vw,18px);line-height:1.4}
+  .node .sub{font-size:clamp(11px,3vw,13px);color:var(--muted);line-height:1.55}
+  .node .step-badge{
+    position:absolute;top:-11px;inset-inline-start:-7px;width:26px;height:26px;border-radius:50%;
+    background:var(--navy);color:#fff;font-size:14px;font-weight:700;display:grid;place-items:center;
+    border:2.5px solid var(--surface);z-index:2;
+  }
+  @media (prefers-color-scheme: dark){.node .step-badge{color:#0d1513}}
+  .node.active{border-color:var(--amber);box-shadow:0 0 0 4px var(--amber-soft),var(--shadow);transform:scale(1.035);z-index:3}
+  .node.visited{border-color:var(--teal)}
+  .node.selected{border-color:var(--teal);box-shadow:0 0 0 4px var(--teal-soft)}
+
+  .c-amber .ic{background:var(--amber-soft);color:var(--amber)}
+  .c-blue .ic{background:var(--blue-soft);color:var(--blue)}
+  .c-teal .ic{background:var(--teal-soft);color:var(--teal)}
+  .c-navy .ic{background:var(--navy-soft);color:var(--navy)}
+  .c-green .ic{background:var(--green-soft);color:var(--green)}
+
+  /* arrows */
+  .arrow{position:relative;display:flex;align-items:center;justify-content:center}
+  .arrow.h{flex-direction:column;gap:3px}
+  .arrow.v{flex-direction:row;gap:3px}
+  .arrow svg{display:block;overflow:visible}
+  .arrow .fwd line,.arrow .fwd polyline{stroke:var(--teal);stroke-width:2.6;fill:none;stroke-linecap:round;stroke-linejoin:round;transition:stroke .25s}
+  .arrow .back line,.arrow .back polyline{stroke:var(--red);stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:4 3.5;opacity:.85}
+  .arrow.flip-x svg{transform:scaleX(-1)}
+  .arrow.flip-y svg{transform:scaleY(-1)}
+  .arrow.on .fwd line,.arrow.on .fwd polyline{stroke:var(--amber);stroke-width:4}
+  .map.hide-back .arrow .back{display:none}
+  .link2{display:flex;align-items:center;justify-content:center}
+  .link2 line,.link2 polyline{stroke:var(--navy);stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:5 4;opacity:.65}
+
+  /* hub */
+  .hub{
+    direction:rtl;border:none;border-radius:20px;color:#fff;text-align:center;width:100%;
+    background:linear-gradient(145deg,#1d5a86,#123c5c);
+    padding:14px 10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+    position:relative;transition:box-shadow .25s,transform .25s;
+  }
+  @media (prefers-color-scheme: dark){.hub{background:linear-gradient(145deg,#24567e,#16354f)}}
+  .hub .name{font-family:"Readex Pro",sans-serif;font-weight:700;font-size:clamp(15px,4vw,19px)}
+  .hub .sub{font-size:clamp(11px,3vw,13px);opacity:.88;line-height:1.6}
+  .hub.active,.hub.selected{box-shadow:0 0 0 4px var(--amber-soft),var(--shadow);transform:scale(1.03)}
+  .hub::after{
+    content:"";position:absolute;inset:-7px;border-radius:26px;border:2px dashed var(--navy);
+    opacity:.35;pointer-events:none;
+  }
+  @media (prefers-reduced-motion: reduce){
+    .node,.arrow .fwd line{transition:none}
+  }
+
+  /* satellites */
+  .sat-label{text-align:center;color:var(--muted);font-size:13.5px;margin:22px 0 0}
+  .sats{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:0}
+  .sat{
+    direction:rtl;position:relative;margin-top:26px;border:2px dashed var(--line);
+    background:var(--surface2);border-radius:18px;padding:14px 12px;text-align:center;color:var(--ink);
+    display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;
+    transition:border-color .25s,box-shadow .25s;
+  }
+  .sat::before{
+    content:"";position:absolute;top:-26px;left:50%;width:0;height:26px;
+    border-inline-start:2px dashed var(--line);
+  }
+  .sat:hover{border-color:var(--navy)}
+  .sat.selected{border-color:var(--navy);box-shadow:0 0 0 4px var(--navy-soft)}
+  .sat .ic{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--navy-soft);color:var(--navy)}
+  .sat .ic svg{width:22px;height:22px}
+  .sat .name{font-family:"Readex Pro",sans-serif;font-weight:700;font-size:16px}
+  .sat .sub{font-size:12.5px;color:var(--muted);line-height:1.6}
+
+  /* ---------- detail panel ---------- */
+  .detail{
+    margin-top:18px;background:var(--surface);border:1px solid var(--line);border-radius:20px;
+    box-shadow:var(--shadow);padding:18px 20px;
+  }
+  .detail h2{font-size:20px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .detail h2 .tag{font-size:12.5px;font-weight:600;color:var(--teal);background:var(--teal-soft);border-radius:999px;padding:3px 12px}
+  .detail .does{margin:8px 0 0;color:var(--muted);line-height:1.85;font-size:15.5px}
+  .detail .sees-label{margin:16px 0 8px;font-weight:700;font-size:14px}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{
+    background:var(--surface2);border:1.5px solid var(--line);border-radius:999px;
+    padding:6px 15px;font-size:14px;font-weight:600;
+  }
+  .detail .next{
+    margin-top:16px;padding-top:14px;border-top:1px dashed var(--line);
+    display:flex;align-items:center;gap:10px;font-size:15px;font-weight:600;flex-wrap:wrap;
+  }
+  .detail .next .arr{color:var(--teal);font-size:20px;line-height:1}
+  .detail .back-note{color:var(--red);font-weight:600;font-size:14px}
+
+  /* ---------- sections ---------- */
+  section{margin-top:44px}
+  section>h2{font-size:clamp(20px,5vw,27px);text-align:center}
+  section>.lede{text-align:center;color:var(--muted);margin:8px auto 22px;max-width:560px;line-height:1.85;font-size:15px}
+
+  .ba{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .ba-card{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:20px;box-shadow:var(--shadow)}
+  .ba-card h3{font-size:18px;display:flex;align-items:center;gap:9px}
+  .ba-card h3 .badge{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:15px;color:#fff;flex:none}
+  .ba-before h3{color:var(--red)} .ba-before .badge{background:var(--red)}
+  .ba-after h3{color:var(--teal)} .ba-after .badge{background:var(--teal)}
+  .mess{display:flex;flex-wrap:wrap;gap:7px;margin-top:16px}
+  .mess span{
+    font-size:12.5px;color:var(--muted);background:var(--surface2);border:1px solid var(--line);
+    border-radius:8px;padding:5px 10px;
+  }
+  .mess span:nth-child(3n){transform:rotate(-2.5deg)}
+  .mess span:nth-child(4n){transform:rotate(2deg)}
+  .mess span:nth-child(5n){transform:rotate(-1.5deg) translateY(3px)}
+  .clean{display:flex;align-items:stretch;gap:0;margin-top:16px}
+  .clean .box{
+    flex:1;background:var(--teal-soft);border:1.5px solid var(--teal);color:var(--ink);
+    border-radius:14px;padding:14px 6px;text-align:center;font-weight:700;font-size:clamp(13px,3.4vw,15.5px);
+    display:flex;flex-direction:column;gap:3px;justify-content:center;line-height:1.5;
+  }
+  .clean .box small{font-weight:500;color:var(--muted);font-size:11.5px}
+  .clean .sep{display:grid;place-items:center;width:26px;color:var(--teal);font-size:19px;flex:none}
+  .ba-card .foot{margin:16px 0 0;font-size:14px;color:var(--muted);line-height:1.8}
+  .ba-card .foot b{color:var(--ink)}
+
+  .bars{margin-top:18px;background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:20px;box-shadow:var(--shadow)}
+  .bar-row{display:grid;grid-template-columns:118px 1fr;gap:12px;align-items:center;padding:9px 0}
+  .bar-row+.bar-row{border-top:1px dashed var(--line)}
+  .bar-row .who{font-weight:700;font-size:14.5px}
+  .bar-track{display:flex;flex-direction:column;gap:5px}
+  .bar-line{display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--muted)}
+  .bar{height:15px;border-radius:99px;min-width:26px;transition:width 1s ease}
+  .bar.old{background:var(--red);opacity:.55}
+  .bar.new{background:var(--teal)}
+  .bar-line b{color:var(--ink);font-size:13.5px;white-space:nowrap}
+
+  /* roles grid */
+  .roles{display:grid;grid-template-columns:repeat(auto-fill,minmax(218px,1fr));gap:14px}
+  .role{
+    background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:16px;
+    box-shadow:var(--shadow);text-align:start;color:var(--ink);width:100%;
+    transition:border-color .2s,transform .2s;
+  }
+  .role:hover{border-color:var(--teal);transform:translateY(-2px)}
+  .role .head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+  .role .ic{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;flex:none}
+  .role .ic svg{width:20px;height:20px}
+  .role .name{font-family:"Readex Pro",sans-serif;font-weight:700;font-size:16px;line-height:1.45}
+  .role .count{margin-inline-start:auto;font-size:12px;font-weight:700;color:var(--teal);background:var(--teal-soft);border-radius:999px;padding:2px 10px;white-space:nowrap}
+  .role .chips{gap:6px}
+  .role .chip{font-size:12.5px;padding:4px 11px;font-weight:500}
+
+  .closing{
+    margin-top:44px;text-align:center;background:var(--surface);border:1px solid var(--line);
+    border-radius:20px;padding:24px 20px;box-shadow:var(--shadow);
+  }
+  .closing .big{font-family:"Readex Pro",sans-serif;font-size:clamp(18px,4.6vw,23px);font-weight:700;line-height:1.7}
+  .closing p{color:var(--muted);margin:8px auto 0;max-width:560px;line-height:1.85;font-size:14.5px}
+
+  @media (max-width:640px){
+    .map{grid-template-columns:1fr 24px 1fr 24px 1fr;grid-template-rows:auto 34px auto 34px auto}
+    .node{padding:11px 4px 10px;border-radius:15px}
+    .node .ic{width:38px;height:38px}
+    .node .ic svg{width:20px;height:20px}
+    .arrow svg{transform-origin:center}
+    .arrow.h svg{width:22px}
+    .arrow.v svg{height:24px}
+    .ba{grid-template-columns:1fr}
+    .bar-row{grid-template-columns:92px 1fr}
+    .roles{grid-template-columns:1fr 1fr}
+    .role{padding:13px}
+    .role .name{font-size:14.5px}
+  }
+  @media (max-width:400px){
+    .roles{grid-template-columns:1fr}
+    .sats{gap:10px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="intro">
+    <h1>منصة الإرشاد… <span class="hl">كل حاجة مربوطة ببعضها</span></h1>
+    <p>الطالب يقدّم مرة واحدة، والطلب يمشي على الأدوار خطوة خطوة، والنتيجة ترجعله في نفس المكان. دوس على أي دور، أو شغّل الرحلة وشوفها ماشية.</p>
+    <div class="legend" aria-label="مفتاح الأسهم">
+      <span>
+        <svg width="34" height="12" viewBox="0 0 34 12" aria-hidden="true"><line x1="2" y1="6" x2="27" y2="6" stroke="var(--teal)" stroke-width="2.6" stroke-linecap="round"/><polyline points="21,1 28,6 21,11" fill="none" stroke="var(--teal)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        الطلب يمشي لقدّام
+      </span>
+      <span>
+        <svg width="34" height="12" viewBox="0 0 34 12" aria-hidden="true"><line x1="32" y1="6" x2="7" y2="6" stroke="var(--red)" stroke-width="2" stroke-dasharray="4 3.5" stroke-linecap="round"/><polyline points="13,1 6,6 13,11" fill="none" stroke="var(--red)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        يرجع للتصحيح
+      </span>
+      <span>
+        <svg width="34" height="12" viewBox="0 0 34 12" aria-hidden="true"><line x1="6" y1="6" x2="28" y2="6" stroke="var(--navy)" stroke-width="2" stroke-dasharray="5 4" stroke-linecap="round"/><polyline points="11,1 5,6 11,11" fill="none" stroke="var(--navy)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><polyline points="23,1 29,6 23,11" fill="none" stroke="var(--navy)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        الكل مربوط بنفس الطلب
+      </span>
+    </div>
+  </header>
+
+  <div class="controls">
+    <button class="btn primary" id="playBtn" type="button">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>
+      <span id="playLabel">شغّل رحلة الطلب</span>
+    </button>
+    <button class="btn" id="stepBtn" type="button">خطوة واحدة</button>
+    <button class="btn" id="backBtn" type="button" aria-pressed="true">أسهم الرجوع</button>
+  </div>
+
+  <p class="caption" id="caption" aria-live="polite">دي الحلقة الكاملة — من الطالب، وترجع للطالب.</p>
+  <div class="dots" id="dots" aria-hidden="true"></div>
+
+  <!-- ================= THE MAP ================= -->
+  <div class="board">
+    <div class="map" id="map">
+      <!-- row 1 : advisor | submit | student -->
+      <button type="button" class="node c-teal" data-id="advisor" style="grid-column:1;grid-row:1">
+        <span class="step-badge">٣</span>
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="16 8 13.5 13.5 8 16 10.5 10.5" fill="currentColor" stroke="none"/></svg></span>
+        <span class="name">المرشد الأكاديمي</span>
+        <span class="sub">طلبات طلابه بس</span>
+      </button>
+      <div class="arrow h flip-x" data-from="1" style="grid-column:2;grid-row:1" aria-hidden="true">
+        <svg class="fwd" width="32" height="12" viewBox="0 0 32 12"><line x1="2" y1="6" x2="26" y2="6"/><polyline points="20,1 27,6 20,11"/></svg>
+        <svg class="back" width="32" height="12" viewBox="0 0 32 12"><line x1="30" y1="6" x2="6" y2="6"/><polyline points="12,1 5,6 12,11"/></svg>
+      </div>
+      <button type="button" class="node c-blue" data-id="submit" style="grid-column:3;grid-row:1">
+        <span class="step-badge">٢</span>
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 15 2 2 4-4"/></svg></span>
+        <span class="name">أقدّم طلب</span>
+        <span class="sub">مكان واحد لكل الطلبات</span>
+      </button>
+      <div class="arrow h flip-x" data-from="0" style="grid-column:4;grid-row:1" aria-hidden="true">
+        <svg class="fwd" width="32" height="12" viewBox="0 0 32 12"><line x1="2" y1="6" x2="26" y2="6"/><polyline points="20,1 27,6 20,11"/></svg>
+        <svg class="back" width="32" height="12" viewBox="0 0 32 12"><line x1="30" y1="6" x2="6" y2="6"/><polyline points="12,1 5,6 12,11"/></svg>
+      </div>
+      <button type="button" class="node c-amber" data-id="student" style="grid-column:5;grid-row:1">
+        <span class="step-badge">١</span>
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></span>
+        <span class="name">الطالب</span>
+        <span class="sub">٣ أقسام بس</span>
+      </button>
+
+      <!-- arrow row -->
+      <div class="arrow v" data-from="2" style="grid-column:1;grid-row:2" aria-hidden="true">
+        <svg class="fwd" width="12" height="32" viewBox="0 0 12 32"><line x1="6" y1="2" x2="6" y2="26"/><polyline points="1,20 6,27 11,20"/></svg>
+        <svg class="back" width="12" height="32" viewBox="0 0 12 32"><line x1="6" y1="30" x2="6" y2="6"/><polyline points="1,12 6,5 11,12"/></svg>
+      </div>
+      <div class="link2" style="grid-column:3;grid-row:2" aria-hidden="true">
+        <svg width="12" height="36" viewBox="0 0 12 36"><line x1="6" y1="6" x2="6" y2="30"/><polyline points="1,11 6,5 11,11"/><polyline points="1,25 6,31 11,25"/></svg>
+      </div>
+      <div class="arrow v flip-y" data-from="7" style="grid-column:5;grid-row:2" aria-hidden="true">
+        <svg class="fwd" width="12" height="32" viewBox="0 0 12 32"><line x1="6" y1="2" x2="6" y2="26"/><polyline points="1,20 6,27 11,20"/></svg>
+        <svg class="back" width="12" height="32" viewBox="0 0 12 32"><line x1="6" y1="30" x2="6" y2="6"/><polyline points="1,12 6,5 11,12"/></svg>
+      </div>
+
+      <!-- row 2 : coordinator | HUB | execution -->
+      <button type="button" class="node c-teal" data-id="coordinator" style="grid-column:1;grid-row:3">
+        <span class="step-badge">٤</span>
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.4 2.9-5.5 6.5-5.5s6.5 2.1 6.5 5.5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.9M18.5 14.9c1.9.8 3 2.5 3 5.1"/></svg></span>
+        <span class="name">منسق القسم</span>
+        <span class="sub">طلبات القسم كله</span>
+      </button>
+      <div class="link2" style="grid-column:2;grid-row:3" aria-hidden="true">
+        <svg width="36" height="12" viewBox="0 0 36 12"><line x1="6" y1="6" x2="30" y2="6"/><polyline points="11,1 5,6 11,11"/><polyline points="25,1 31,6 25,11"/></svg>
+      </div>
+      <button type="button" class="hub" data-id="hub" style="grid-column:3;grid-row:3">
+        <span class="name">طلب واحد</span>
+        <span class="sub">حالة واحدة • خط زمني واحد<br>الكل بيحدّث نفس الطلب</span>
+      </button>
+      <div class="link2" style="grid-column:4;grid-row:3" aria-hidden="true">
+        <svg width="36" height="12" viewBox="0 0 36 12"><line x1="6" y1="6" x2="30" y2="6"/><polyline points="11,1 5,6 11,11"/><polyline points="25,1 31,6 25,11"/></svg>
+      </div>
+      <button type="button" class="node c-green" data-id="execution" style="grid-column:5;grid-row:3">
+        <span class="step-badge">٨</span>
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5.5"/></svg></span>
+        <span class="name">التنفيذ</span>
+        <span class="sub">النتيجة ترجع للطالب</span>
+      </button>
+
+      <!-- arrow row -->
+      <div class="arrow v" data-from="3" style="grid-column:1;grid-row:4" aria-hidden="true">
+        <svg class="fwd" width="12" height="32" viewBox="0 0 12 32"><line x1="6" y1="2" x2="6" y2="26"/><polyline points="1,20 6,27 11,20"/></svg>
+        <svg class="back" width="12" height="32" viewBox="0 0 12 32"><line x1="6" y1="30" x2="6" y2="6"/><polyline points="1,12 6,5 11,12"/></svg>
+      </div>
+      <div class="link2" style="grid-column:3;grid-row:4" aria-hidden="true">
+        <svg width="12" height="36" viewBox="0 0 12 36"><line x1="6" y1="6" x2="6" y2="30"/><polyline points="1,11 6,5 11,11"/><polyline points="1,25 6,31 11,25"/></svg>
+      </div>
+      <div class="arrow v flip-y" data-from="6" style="grid-column:5;grid-row:4" aria-hidden="true">
+        <svg class="fwd" width="12" height="32" viewBox="0 0 12 32"><line x1="6" y1="2" x2="6" y2="26"/><polyline points="1,20 6,27 11,20"/></svg>
+        <svg class="back" width="12" height="32" viewBox="0 0 12 32"><line x1="6" y1="30" x2="6" y2="6"/><polyline points="1,12 6,5 11,12"/></svg>
+      </div>
+
+      <!-- row 3 : manager | vice | affairs -->
+      <button type="button" class="node c-teal" data-id="manager" style="grid-column:1;grid-row:5">
+        <span class="step-badge">٥</span>
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/><path d="M16 9h3a1 1 0 0 1 1 1v11"/><path d="M2 21h20"/><path d="M8 7h4M8 11h4M8 15h4"/></svg></span>
+        <span class="name">مدير وحدة الإرشاد</span>
+        <span class="sub">طلبات الوحدة</span>
+      </button>
+      <div class="arrow h" data-from="4" style="grid-column:2;grid-row:5" aria-hidden="true">
+        <svg class="fwd" width="32" height="12" viewBox="0 0 32 12"><line x1="2" y1="6" x2="26" y2="6"/><polyline points="20,1 27,6 20,11"/></svg>
+        <svg class="back" width="32" height="12" viewBox="0 0 32 12"><line x1="30" y1="6" x2="6" y2="6"/><polyline points="12,1 5,6 12,11"/></svg>
+      </div>
+      <button type="button" class="node c-navy" data-id="vice" style="grid-column:3;grid-row:5">
+        <span class="step-badge">٦</span>
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7.5" width="18" height="12" rx="2"/><path d="M9 7.5V6a3 3 0 0 1 3-3v0a3 3 0 0 1 3 3v1.5"/><path d="M3 13h18"/></svg></span>
+        <span class="name">وكيل الكلية</span>
+        <span class="sub">اللي مستنيه هو بس</span>
+      </button>
+      <div class="arrow h" data-from="5" style="grid-column:4;grid-row:5" aria-hidden="true">
+        <svg class="fwd" width="32" height="12" viewBox="0 0 32 12"><line x1="2" y1="6" x2="26" y2="6"/><polyline points="20,1 27,6 20,11"/></svg>
+        <svg class="back" width="32" height="12" viewBox="0 0 32 12"><line x1="30" y1="6" x2="6" y2="6"/><polyline points="12,1 5,6 12,11"/></svg>
+      </div>
+      <button type="button" class="node c-blue" data-id="affairs" style="grid-column:5;grid-row:5">
+        <span class="step-badge">٧</span>
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9.5 4.5V3h5v1.5"/><path d="M9.5 11h5M9.5 15h5"/></svg></span>
+        <span class="name">شؤون الطلاب</span>
+        <span class="sub">طلبات للتنفيذ</span>
+      </button>
+    </div>
+
+    <!-- satellites -->
+    <p class="sat-label">برّه المسار اليومي — بيتدخّلوا عند الحاجة بس، وبرضه مربوطين بنفس الطلب</p>
+    <div class="sats">
+      <button type="button" class="sat" data-id="dean">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18"/><path d="M5 20v-8M10 20v-8M14 20v-8M19 20v-8"/><path d="m12 3 9 5H3z"/></svg></span>
+        <span class="name">عميد الكلية</span>
+        <span class="sub">يراقب الكل من لوحة واحدة،<br>ويتدخل لو طلب اتأخر</span>
+      </button>
+      <button type="button" class="sat" data-id="admin">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55h.01a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg></span>
+        <span class="name">مدير النظام</span>
+        <span class="sub">الإعدادات كلها ورا زر واحد،<br>مش ٢١ صفحة في وشه</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- detail -->
+  <div class="detail" id="detail" aria-live="polite"></div>
+
+  <!-- ================= BEFORE / AFTER ================= -->
+  <section>
+    <h2>قبل… وبعد التبسيط</h2>
+    <p class="lede">نفس المحتوى القوي، بس من غير ما حد يدوّر. كل مهمة ليها طريق واحد، وكل دور شايف شغله بس.</p>
+    <div class="ba">
+      <div class="ba-card ba-before">
+        <h3><span class="badge">✕</span> دلوقتي: تشتّت</h3>
+        <div class="mess" aria-hidden="true">
+          <span>طلباتي</span><span>كل الطلبات</span><span>نماذج الإرشاد</span><span>خدمة طلابية</span>
+          <span>متابعة برقم</span><span>الخدمات</span><span>الموهوبين</span><span>صوت الطالب</span>
+          <span>الخطة الدراسية</span><span>حاسبة المعدل</span><span>بياناتي</span><span>إجراءات سريعة</span>
+          <span>قايمة جانبية</span><span>تبويبات Hub</span><span>بحث الطلاب</span><span>إدارة الطلاب</span>
+          <span>الفترات</span><span>المستخدمون</span><span>الأدوار</span><span>رفع البيانات</span>
+        </div>
+        <p class="foot">الطالب عنده <b>١٠ صفحات</b> وطلباته متفرقة في <b>٣ أماكن</b>، ومدير النظام عنده <b>٢١ صفحة</b>. نفس الحاجة ليها طريقين وتلاتة.</p>
+      </div>
+      <div class="ba-card ba-after">
+        <h3><span class="badge">✓</span> بعد: ٣ أقسام بس</h3>
+        <div class="clean" aria-label="أقسام الطالب الثلاثة">
+          <div class="box">الرئيسية<small>حالتي ومرشدي</small></div>
+          <div class="sep" aria-hidden="true">←</div>
+          <div class="box">أقدّم طلب<small>خطوة واحدة</small></div>
+          <div class="sep" aria-hidden="true">←</div>
+          <div class="box">ملفي وطلباتي<small>متابعة واحدة</small></div>
+        </div>
+        <p class="foot">قايمة واحدة، ومهمة واحدة = مسار واحد. أي حاجة توصلها في <b>٣ ضغطات بالكتير</b>.</p>
+      </div>
+    </div>
+
+    <div class="bars" aria-label="عدد الصفحات قبل وبعد">
+      <div class="bar-row">
+        <span class="who">الطالب</span>
+        <div class="bar-track">
+          <div class="bar-line"><span class="bar old" data-w="48%"></span><b>١٠ صفحات</b> قبل</div>
+          <div class="bar-line"><span class="bar new" data-w="15%"></span><b>٣ أقسام</b> بعد</div>
+        </div>
+      </div>
+      <div class="bar-row">
+        <span class="who">مدير النظام</span>
+        <div class="bar-track">
+          <div class="bar-line"><span class="bar old" data-w="100%"></span><b>٢١ صفحة</b> قبل</div>
+          <div class="bar-line"><span class="bar new" data-w="20%"></span><b>٤ أقسام</b> + زر إعدادات بعد</div>
+        </div>
+      </div>
+      <div class="bar-row">
+        <span class="who">كل دور إداري</span>
+        <div class="bar-track">
+          <div class="bar-line"><span class="bar old" data-w="62%"></span><b>نفس شاشة غيره</b> قبل</div>
+          <div class="bar-line"><span class="bar new" data-w="17%"></span><b>٣–٤ أقسام</b> بتوعه هو بس بعد</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ROLES ================= -->
+  <section>
+    <h2>كل دور يشوف شغله بس</h2>
+    <p class="lede">اللي مش من شغلك ما يظهرش أصلًا. دوس على أي دور عشان تشوف مكانه في الحلقة فوق.</p>
+    <div class="roles" id="roles"></div>
+  </section>
+
+  <div class="closing">
+    <p class="big">طلب واحد… يمشي في حلقة واحدة… ويرجع لصاحبه</p>
+    <p>دي خريطة الشكل المبسّط المقترح لمنصة الإرشاد. لسه ما اتنفذش أي تغيير في المنصة — التنفيذ يبدأ بموافقتك، وأول مرحلة تنظيم القوائم والفلاتر من غير حذف أي صفحة شغالة.</p>
+  </div>
+
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var DATA = {
+    student:{name:"الطالب",tag:"بداية الحلقة ونهايتها",
+      does:"يفتح الرئيسية يلاقي حالته ومرشده وإيه اللي مستنيه. يقدّم من مكان واحد، ويتابع كل طلباته في قايمة واحدة بخط زمني يقوله: طلبي عند مين دلوقتي.",
+      sees:["الرئيسية — حالتي","أقدّم طلب","ملفي وطلباتي"],
+      next:"يقدّم الطلب",back:null},
+    submit:{name:"أقدّم طلب",tag:"خطوة واحدة",
+      does:"يختار نوع الطلب، البيانات تتملى لوحدها من ملفه، يراجع ويرسل. ياخد رقم مرجعي وزر «تابع طلبك» على طول — من غير ما يدوّر في ٣ أماكن.",
+      sees:["إرشاد أكاديمي","خدمة طلابية","برنامج الموهوبين","خدمات وتواصل"],
+      next:"الطلب يروح للمرشد الأكاديمي",back:"لو ناقص حاجة، يرجع للطالب يكمّلها"},
+    advisor:{name:"المرشد الأكاديمي",tag:"طلابه بس",
+      does:"يفتح يلاقي قدامه طلبات طلابه هو بس، مرتبة بالأقدم. يوافق فيمشي الطلب لقدّام، أو يرجّعه للطالب بملحوظة.",
+      sees:["طلباتي للمراجعة","طلابي","رسايلي"],
+      next:"بعد موافقته: منسق القسم",back:"يرجّع للطالب لو محتاج تصحيح"},
+    coordinator:{name:"منسق الإرشاد بالقسم",tag:"القسم كله",
+      does:"نفس شاشة المرشد، بس الصندوق مفلتر على طلبات القسم كله — كده الفرق بينه وبين المرشد بقى واضح بدل ما كانوا شايفين نفس الصفحات بالظبط.",
+      sees:["طلبات القسم","طلاب القسم","رسايلي"],
+      next:"بعد موافقته: مدير وحدة الإرشاد",back:"يرجّع للمرشد لو فيه ملحوظة"},
+    manager:{name:"مدير وحدة الإرشاد",tag:"٤ أقسام",
+      does:"يشوف اللي بانتظاره هو افتراضيًا، ويدير الفترات وإسناد المرشدين من قسم واحد بدل صفحات متفرقة.",
+      sees:["طلبات الوحدة","الطلاب","الشؤون الأكاديمية","رسايلي"],
+      next:"بعد موافقته: وكيل الكلية",back:"يرجّع للمنسق لو محتاج مراجعة"},
+    vice:{name:"وكيل الكلية لشؤون التعليم والطلاب",tag:"نظرة عامة",
+      does:"رئيسيته أرقام الوحدة: طلبات مفتوحة، متعثرين، واللي بانتظاره هو. مش لوحة عميد كاملة ولا صندوق الكلية كله.",
+      sees:["نظرة عامة","طلبات بانتظار الوكيل","الطلاب"],
+      next:"بعد اعتماده: شؤون الطلاب للتنفيذ",back:"يرجّع لمدير الوحدة لو فيه استفسار"},
+    affairs:{name:"شؤون الطلاب",tag:"آخر محطة قبل التنفيذ",
+      does:"صندوق مفلتر على «بانتظار شؤون الطلاب» وزر تنفيذ واضح. بحث عن أي طالب يجيب كل بياناته في شاشة واحدة.",
+      sees:["طلبات للتنفيذ","بحث عن طالب","تصدير وطباعة"],
+      next:"التنفيذ… والنتيجة ترجع للطالب",back:"ترجّع للوكيل لو القرار محتاج توضيح"},
+    execution:{name:"التنفيذ",tag:"إغلاق الحلقة",
+      does:"الطلب يتنفذ أو يترفض نهائيًا، والطالب يوصله إشعار، والخط الزمني في «طلباتي» يوريه الرحلة كاملة: مين وافق وإمتى.",
+      sees:["تنفيذ / رفض نهائي","إشعار للطالب","خط زمني كامل"],
+      next:"يرجع للطالب — الحلقة قفلت",back:null},
+    hub:{name:"قلب المنصة: طلب واحد",tag:"اللي بيربط الكل",
+      does:"مش كل دور عنده نسخته. هو طلب واحد بحالة واحدة، وكل دور بيحدّث نفس الطلب. عشان كده الطالب شايف «عندي عند مين دلوقتي» لحظة بلحظة، ومفيش طلب يضيع بين الأماكن.",
+      sees:["حالة لحظية","عند مين دلوقتي","سجل كل خطوة","إشعارات"],
+      next:"مربوط بكل الأدوار رايح جاي",back:null},
+    dean:{name:"عميد الكلية",tag:"برّه المسار اليومي",
+      does:"مش في سلسلة الاعتماد اليومية. لوحته ملخص الكلية والمؤشرات، ويشوف بس الطلبات اللي وصلت لمرحلته أو اتأخرت، ورسائل الطلاب في قسم مستقل.",
+      sees:["لوحة العميد","طلبات تحتاج قراري","رسائل الطلاب"],
+      next:"يتدخل عند الحاجة بس",back:null},
+    admin:{name:"مدير النظام",tag:"برّه المسار اليومي",
+      does:"شغله اليومي ٤ أقسام زي مدير الوحدة. المستخدمون والأدوار ورفع البيانات والنسخ الاحتياطي كلها ورا زر «إعدادات النظام» واحد — مش ٧ عناصر في القايمة.",
+      sees:["نظرة عامة","الطلبات","الطلاب","الشؤون الأكاديمية","زر إعدادات النظام"],
+      next:"الإعدادات مخفية ورا زر واحد",back:null}
+  };
+
+  var ORDER = [
+    {id:"student",    cap:"الطالب يفتح الرئيسية: حالته، مرشده، وإيه اللي مستنيه"},
+    {id:"submit",     cap:"يقدّم الطلب من مكان واحد — وياخد رقم للمتابعة"},
+    {id:"advisor",    cap:"المرشد يراجع طلبات طلابه بس، ويوافق أو يرجّع للتصحيح"},
+    {id:"coordinator",cap:"المنسق يراجع طلبات القسم كله"},
+    {id:"manager",    cap:"مدير الوحدة يعتمد من صندوقه المفلتر عليه"},
+    {id:"vice",       cap:"الوكيل يعتمد اللي بانتظاره هو بس"},
+    {id:"affairs",    cap:"شؤون الطلاب تستلم الطلب المعتمد للتنفيذ"},
+    {id:"execution",  cap:"يتنفذ الطلب… والإشعار يطلع للطالب"},
+    {id:"student",    cap:"النتيجة رجعت للطالب، والخط الزمني كامل قدامه — الحلقة قفلت"}
+  ];
+  var AR = ["١","٢","٣","٤","٥","٦","٧","٨","٩"];
+
+  var map = document.getElementById("map");
+  var caption = document.getElementById("caption");
+  var detail = document.getElementById("detail");
+  var dotsBox = document.getElementById("dots");
+  var playBtn = document.getElementById("playBtn");
+  var playLabel = document.getElementById("playLabel");
+  var stepBtn = document.getElementById("stepBtn");
+  var backBtn = document.getElementById("backBtn");
+
+  var dots = ORDER.map(function(){
+    var d = document.createElement("i"); dotsBox.appendChild(d); return d;
+  });
+
+  function nodeEl(id){ return document.querySelector('[data-id="'+id+'"]'); }
+
+  function showDetail(id){
+    var d = DATA[id]; if(!d) return;
+    var chips = d.sees.map(function(s){ return '<span class="chip">'+s+'</span>'; }).join("");
+    var back = d.back ? '<span class="back-note">↩ '+d.back+'</span>' : "";
+    detail.innerHTML =
+      '<h2>'+d.name+' <span class="tag">'+d.tag+'</span></h2>'+
+      '<p class="does">'+d.does+'</p>'+
+      '<p class="sees-label">بيشوف في قايمته:</p>'+
+      '<div class="chips">'+chips+'</div>'+
+      '<div class="next"><span class="arr">←</span><span>'+d.next+'</span>'+back+'</div>';
+    document.querySelectorAll(".node.selected,.hub.selected,.sat.selected")
+      .forEach(function(el){ el.classList.remove("selected"); });
+    var el = nodeEl(id); if(el) el.classList.add("selected");
+  }
+
+  /* ---- journey player ---- */
+  var step = -1, timer = null, playing = false;
+
+  function renderStep(){
+    document.querySelectorAll(".node.active,.hub.active").forEach(function(el){ el.classList.remove("active"); });
+    document.querySelectorAll(".arrow.on").forEach(function(el){ el.classList.remove("on"); });
+    dots.forEach(function(d,i){
+      d.className = i < step ? "done" : (i === step ? "on" : "");
+    });
+    if(step < 0){
+      caption.textContent = "دي الحلقة الكاملة — من الطالب، وترجع للطالب.";
+      document.querySelectorAll(".node.visited").forEach(function(el){ el.classList.remove("visited"); });
+      return;
+    }
+    var cur = ORDER[step];
+    var el = nodeEl(cur.id);
+    if(el){ el.classList.add("active"); el.classList.add("visited"); }
+    var arrow = document.querySelector('.arrow[data-from="'+step+'"]');
+    if(arrow) arrow.classList.add("on");
+    caption.innerHTML = '<span class="num">'+AR[step]+'</span>'+cur.cap;
+    showDetail(cur.id);
+  }
+
+  function stopPlay(label){
+    playing = false;
+    if(timer){ clearInterval(timer); timer = null; }
+    playLabel.textContent = label || "شغّل رحلة الطلب";
+  }
+  function advance(){
+    if(step >= ORDER.length - 1){
+      stopPlay("شغّلها من الأول");
+      return false;
+    }
+    step++; renderStep();
+    if(step >= ORDER.length - 1) stopPlay("شغّلها من الأول");
+    return true;
+  }
+  playBtn.addEventListener("click", function(){
+    if(playing){ stopPlay("كمّل الرحلة"); return; }
+    if(step >= ORDER.length - 1){ step = -1; renderStep(); }
+    playing = true;
+    playLabel.textContent = "إيقاف مؤقت";
+    advance();
+    if(step < ORDER.length - 1){
+      timer = setInterval(function(){ if(!advance()) stopPlay("شغّلها من الأول"); }, 1900);
+    }
+  });
+  stepBtn.addEventListener("click", function(){
+    stopPlay(step >= ORDER.length - 1 ? "شغّلها من الأول" : "شغّل رحلة الطلب");
+    if(step >= ORDER.length - 1){ step = -1; }
+    advance();
+  });
+  backBtn.addEventListener("click", function(){
+    var on = backBtn.getAttribute("aria-pressed") === "true";
+    backBtn.setAttribute("aria-pressed", String(!on));
+    map.classList.toggle("hide-back", on);
+  });
+
+  /* ---- node clicks ---- */
+  document.querySelectorAll("[data-id]").forEach(function(el){
+    el.addEventListener("click", function(){
+      stopPlay("شغّل رحلة الطلب");
+      document.querySelectorAll(".node.active,.hub.active").forEach(function(n){ n.classList.remove("active"); });
+      document.querySelectorAll(".arrow.on").forEach(function(n){ n.classList.remove("on"); });
+      showDetail(el.getAttribute("data-id"));
+    });
+  });
+
+  /* ---- roles grid ---- */
+  var ROLES = [
+    {id:"student",cls:"c-amber",icon:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>'},
+    {id:"advisor",cls:"c-teal",icon:'<circle cx="12" cy="12" r="9"/><polygon points="16 8 13.5 13.5 8 16 10.5 10.5" fill="currentColor" stroke="none"/>'},
+    {id:"coordinator",cls:"c-teal",icon:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.4 2.9-5.5 6.5-5.5s6.5 2.1 6.5 5.5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.9M18.5 14.9c1.9.8 3 2.5 3 5.1"/>'},
+    {id:"manager",cls:"c-teal",icon:'<path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/><path d="M16 9h3a1 1 0 0 1 1 1v11"/><path d="M2 21h20"/>'},
+    {id:"vice",cls:"c-navy",icon:'<rect x="3" y="7.5" width="18" height="12" rx="2"/><path d="M9 7.5V6a3 3 0 0 1 6 0v1.5"/><path d="M3 13h18"/>'},
+    {id:"affairs",cls:"c-blue",icon:'<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9.5 11h5M9.5 15h5"/>'},
+    {id:"dean",cls:"c-navy",icon:'<path d="M3 20h18"/><path d="M5 20v-8M10 20v-8M14 20v-8M19 20v-8"/><path d="m12 3 9 5H3z"/>'},
+    {id:"admin",cls:"c-navy",icon:'<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>'}
+  ];
+  var rolesBox = document.getElementById("roles");
+  ROLES.forEach(function(r){
+    var d = DATA[r.id];
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "role "+r.cls;
+    b.innerHTML =
+      '<span class="head"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+r.icon+'</svg></span>'+
+      '<span class="name">'+d.name+'</span><span class="count">'+(r.id==="admin"?"٤ + زر":AR[d.sees.length-1]+" بس")+'</span></span>'+
+      '<span class="chips">'+d.sees.map(function(s){return '<span class="chip">'+s+'</span>';}).join("")+'</span>';
+    b.addEventListener("click", function(){
+      stopPlay("شغّل رحلة الطلب");
+      showDetail(r.id);
+      document.getElementById("detail").scrollIntoView({behavior:"smooth",block:"center"});
+    });
+    rolesBox.appendChild(b);
+  });
+
+  /* ---- bars animate in ---- */
+  var bars = document.querySelectorAll(".bar");
+  bars.forEach(function(b){ b.style.width = "0"; });
+  if("IntersectionObserver" in window){
+    var io = new IntersectionObserver(function(entries){
+      entries.forEach(function(e){
+        if(e.isIntersecting){
+          bars.forEach(function(b){ b.style.width = b.getAttribute("data-w"); });
+          io.disconnect();
+        }
+      });
+    },{threshold:.25});
+    io.observe(document.querySelector(".bars"));
+  } else {
+    bars.forEach(function(b){ b.style.width = b.getAttribute("data-w"); });
+  }
+
+  showDetail("hub");
+})();
+</script>
+</body>
+</html>
