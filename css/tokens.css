@@ -1,0 +1,73 @@
+/* ألوان ومقاسات المنصة. كل القيم هنا، والباقي يستخدم المتغيرات فقط. */
+:root {
+  /* الألوان الأساسية: أزرق جامعي عميق مع تركوازي وبرتقالي دافئ للتمييز */
+  --c-brand: #0a3d62;
+  --c-brand-hover: #072c47;
+  --c-teal: #0e7c86;
+  --c-teal-soft: #d4eff1;
+  --c-warm: #f59e0b;
+  --c-warm-soft: #fde9bd;
+  --c-bg: #f2f8fb;
+  --c-surface: #ffffff;
+  --c-glass: rgba(255, 255, 255, 0.66);
+  --c-glass-border: rgba(255, 255, 255, 0.7);
+  --c-text: #0f2233;
+  --c-muted: #465b6d;
+  --c-border: #c4d9e3;
+  --c-focus: #0a3d62;
+  --c-danger: #b42318;
+  --c-danger-soft: #fde4e1;
+  --c-ok: #0f7a3d;
+  --c-ok-soft: #d8f3e3;
+  --c-info-soft: #dcecfb;
+  --c-info: #134a80;
+  --c-on-brand: #ffffff;
+
+  /* الشكل */
+  --radius: 14px;
+  --radius-sm: 10px;
+  --shadow: 0 12px 30px -14px rgba(10, 61, 98, 0.28);
+  --shadow-lift: 0 18px 36px -16px rgba(10, 61, 98, 0.38);
+
+  /* المسافات */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+
+  /* الخط والحركة */
+  --font: "Segoe UI", Tahoma, "Noto Naskh Arabic", "Noto Sans Arabic", "Geeza Pro", Arial, sans-serif;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur: 240ms;
+  --control-min: 44px;
+  --sidebar-w: 260px;
+  --blur: 14px;
+}
+
+[data-theme="dark"] {
+  --c-brand: #7fd6dc;
+  --c-brand-hover: #a6e4e9;
+  --c-teal: #2aa7b3;
+  --c-teal-soft: #103c44;
+  --c-warm: #fbbf24;
+  --c-warm-soft: #4a3a12;
+  --c-bg: #0b1b28;
+  --c-surface: #12283a;
+  --c-glass: rgba(18, 40, 58, 0.7);
+  --c-glass-border: rgba(160, 220, 235, 0.18);
+  --c-text: #e8f3f8;
+  --c-muted: #aac3d2;
+  --c-border: #2d4a5f;
+  --c-focus: #9be3ea;
+  --c-danger: #ff8a80;
+  --c-danger-soft: #4a1d1a;
+  --c-ok: #6ee7a0;
+  --c-ok-soft: #13382a;
+  --c-info-soft: #17324a;
+  --c-info: #9fd0ff;
+  --c-on-brand: #04202a;
+  --shadow: 0 12px 30px -14px rgba(0, 0, 0, 0.6);
+  --shadow-lift: 0 18px 36px -16px rgba(0, 0, 0, 0.7);
+}

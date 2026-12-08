@@ -1,0 +1,86 @@
+/* الحركة والتأثيرات. كل شيء هنا يحترم prefers-reduced-motion. */
+
+/* خلفية متحركة خفيفة: تدرجات دائرية بدل الفلاتر الثقيلة */
+.bg-blobs {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bg-blobs span {
+  position: absolute;
+  width: 55vmax;
+  height: 55vmax;
+  border-radius: 50%;
+  opacity: 0.45;
+  will-change: transform;
+  animation: drift 26s ease-in-out infinite alternate;
+}
+.bg-blobs span:nth-child(1) { background: radial-gradient(circle, #7fd6dc 0%, transparent 65%); inset-inline-start: -18vmax; top: -16vmax; }
+.bg-blobs span:nth-child(2) { background: radial-gradient(circle, #fcd34d 0%, transparent 62%); inset-inline-end: -20vmax; top: 20vh; animation-duration: 32s; animation-delay: -6s; opacity: 0.32; }
+.bg-blobs span:nth-child(3) { background: radial-gradient(circle, #93c5fd 0%, transparent 66%); inset-inline-start: 20vw; bottom: -24vmax; animation-duration: 38s; animation-delay: -12s; opacity: 0.38; }
+[data-theme="dark"] .bg-blobs span { opacity: 0.12; }
+
+@keyframes drift {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(4vw, 3vh, 0) scale(1.07); }
+  100% { transform: translate3d(-3vw, -2vh, 0) scale(0.96); }
+}
+
+/* ظهور العناصر */
+@keyframes rise {
+  from { opacity: 0; transform: translate3d(0, 14px, 0); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes sheen {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+@keyframes pop {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+.reveal { animation: rise 520ms var(--ease) both; animation-delay: calc(var(--i, 0) * 70ms); }
+.pop { animation: pop 320ms var(--ease) both; }
+
+/* عنوان الواجهة الرئيسية بلمعة خفيفة */
+.gloss-title {
+  background: linear-gradient(100deg, #ffffff 0%, #fde9bd 35%, #ffffff 70%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: sheen 7s linear infinite alternate;
+}
+@supports not ((-webkit-background-clip: text) or (background-clip: text)) {
+  .gloss-title { color: #ffffff; background: none; }
+}
+
+/* تفاعل المؤشر واللمس */
+@media (hover: hover) {
+  .card.lift:hover, .stat:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--shadow-lift);
+  }
+  .card.lift, .stat { transition: transform var(--dur) var(--ease), box-shadow var(--dur); }
+  .btn:hover { transform: translateY(-1px); box-shadow: var(--shadow); }
+}
+.btn, .icon-btn, .tabs button { transition: transform var(--dur) var(--ease), background-color var(--dur), color var(--dur); }
+.icon-btn:active { transform: scale(0.94); }
+
+/* حاوية الصور: تظهر بنعومة بعد التحميل */
+.fade-img { opacity: 0; transition: opacity 500ms var(--ease); }
+.fade-img.loaded { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .bg-blobs span { animation: none; }
+  .card.lift:hover, .stat:hover, .btn:hover { transform: none; }
+}
