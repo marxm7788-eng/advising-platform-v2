@@ -516,7 +516,7 @@ html[data-theme="dark"] .landing-page .login-panel .input-icon i { color: #6b7d9
 
 /* تحسين ترويسة الشريط الجانبي (الشعار واسم المنصة) */
 #app .sidebar-brand img {
-  height: 48px; width: 48px; object-fit: contain; border-radius: 14px;
+  height: 48px; width: auto; object-fit: contain; border-radius: 14px;
   background: #fff; padding: 4px;
   box-shadow: 0 6px 18px rgba(2,10,24,.35), 0 0 0 1px rgba(255,255,255,.14);
 }

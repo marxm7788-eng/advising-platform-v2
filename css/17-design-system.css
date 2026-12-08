@@ -1269,7 +1269,7 @@ body {
   border-bottom: 1px solid rgba(255,255,255,.1);
 }
 #app.admin-mode .sidebar-brand img {
-  height: 46px; width: 46px; object-fit: contain; border-radius: 13px;
+  height: 46px; width: auto; object-fit: contain; border-radius: 13px;
   box-shadow: 0 5px 16px rgba(0,0,0,.16);
 }
 #app.admin-mode .sidebar-brand .title { font-size: .95rem; letter-spacing: -.02em; }

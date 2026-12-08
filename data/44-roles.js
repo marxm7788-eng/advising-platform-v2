@@ -58,7 +58,7 @@ window.FOS_RBAC = {
       nameAr: 'طالب',
       system: true,
       color: '#0d9488',
-      pages: ['student-dashboard','student-profile','study-plan','talent-program','forms-list','my-requests','services','student-voice','conversations','notifications'],
+      pages: ['student-dashboard','student-profile','study-plan','talent-program','forms-list','my-requests','requests-all','services','student-voice','conversations','notifications'],
       actions: {
         'forms.submit': true, 'requests.view': true,
         'students.view': false, 'students.edit': false, 'students.create': false,
@@ -72,7 +72,7 @@ window.FOS_RBAC = {
       nameAr: 'مرشد أكاديمي',
       system: true,
       color: '#2563eb',
-      pages: ['staff-inbox','students-search','support-cases','conversations','notifications'],
+      pages: ['staff-inbox','requests-all','students-search','support-cases','conversations','notifications'],
       actions: {
         'students.view': true, 'students.edit': false, 'students.create': false,
         'requests.view': true, 'requests.approve': true, 'requests.reject': true, 'requests.delete': false,
@@ -86,7 +86,7 @@ window.FOS_RBAC = {
       nameAr: 'منسق الإرشاد بالقسم',
       system: true,
       color: '#7c3aed',
-      pages: ['staff-inbox','students-search','support-cases','conversations','notifications'],
+      pages: ['staff-inbox','requests-all','students-search','support-cases','conversations','notifications'],
       actions: {
         'students.view': true, 'students.edit': false, 'students.create': false,
         'requests.view': true, 'requests.approve': true, 'requests.reject': true, 'requests.delete': false,
@@ -100,7 +100,7 @@ window.FOS_RBAC = {
       nameAr: 'مدير وحدة الإرشاد',
       system: true,
       color: '#ea580c',
-      pages: ['staff-inbox','students-search','students-mgmt','support-cases','conversations','periods','assignments','notifications'],
+      pages: ['staff-inbox','requests-all','students-search','students-mgmt','support-cases','conversations','periods','assignments','notifications'],
       actions: {
         'students.view': true, 'students.edit': true, 'students.create': false,
         'requests.view': true, 'requests.approve': true, 'requests.reject': true, 'requests.delete': false,
@@ -114,7 +114,7 @@ window.FOS_RBAC = {
       nameAr: 'وكيل الكلية لشؤون التعليم والطلاب',
       system: true,
       color: '#be185d',
-      pages: ['staff-inbox','students-search','students-mgmt','support-cases','conversations','dean-dashboard','periods','notifications'],
+      pages: ['staff-inbox','requests-all','students-search','students-mgmt','support-cases','conversations','dean-dashboard','periods','notifications'],
       actions: {
         'students.view': true, 'students.edit': true, 'students.create': false,
         'requests.view': true, 'requests.approve': true, 'requests.reject': true, 'requests.delete': false,
@@ -128,7 +128,7 @@ window.FOS_RBAC = {
       nameAr: 'شؤون الطلاب',
       system: true,
       color: '#0891b2',
-      pages: ['staff-inbox','students-search','support-cases','conversations','export-print','notifications'],
+      pages: ['staff-inbox','requests-all','students-search','support-cases','conversations','export-print','notifications'],
       actions: {
         'students.view': true, 'students.edit': false, 'students.create': false,
         'requests.view': true, 'requests.approve': true, 'requests.reject': true, 'requests.delete': false,
@@ -142,7 +142,7 @@ window.FOS_RBAC = {
       nameAr: 'عميد الكلية',
       system: true,
       color: '#0f172a',
-      pages: ['dean-dashboard','staff-inbox','students-mgmt','students-search','support-cases','conversations','periods','assignments','voice-dean','notifications'],
+      pages: ['dean-dashboard','staff-inbox','requests-all','students-mgmt','students-search','support-cases','conversations','periods','assignments','voice-dean','notifications'],
       actions: {
         'students.view': true, 'students.edit': true, 'students.create': true,
         'requests.view': true, 'requests.approve': true, 'requests.reject': true, 'requests.delete': true,
@@ -156,7 +156,7 @@ window.FOS_RBAC = {
       nameAr: 'مدير النظام',
       system: true,
       color: '#dc2626',
-      pages: ['dean-dashboard','staff-inbox','students-mgmt','students-search','support-cases','conversations','periods','assignments','users-mgmt','roles-mgmt','imports','local-backup','talent-admin','faculty-management','talent-program','voice-dean','voice-admin','student-voice','export-print','study-plan', 'notifications'],
+      pages: ['dean-dashboard','staff-inbox','requests-all','students-mgmt','students-search','support-cases','conversations','periods','assignments','users-mgmt','roles-mgmt','imports','local-backup','talent-admin','faculty-management','talent-program','voice-dean','voice-admin','student-voice','export-print','study-plan', 'notifications'],
       actions: {
         'students.view': true, 'students.edit': true, 'students.create': true,
         'requests.view': true, 'requests.approve': true, 'requests.reject': true, 'requests.delete': true,

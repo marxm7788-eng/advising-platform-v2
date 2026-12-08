@@ -244,6 +244,8 @@
 
   /* ===== قائمة الطلبات الموحّدة للطالب (v2: نوعان مميزان + فلاتر) ===== */
   let unifiedFilter = 'all';
+  let unifiedDept = 'all';
+  let unifiedProgram = 'all';
   function renderUnified() {
     const root = byId('unified-requests-root');
     if (!root) return;
@@ -257,24 +259,30 @@
       rows.push({
         at: r.createdAt || 0, id: r.id || '', kind: 'advising', source: 'إرشاد أكاديمي', title: r.formTitle || 'طلب إرشاد أكاديمي',
         status: st.label || 'قيد المعالجة', tone: r.status === 'executed' ? 'ok' : r.status === 'rejected' ? 'err' : 'wait',
-        view: 'my-requests', id2: r.id
+        view: 'my-requests', id2: r.id,
+        program: r.program || '', dept: (window.FOSDept ? FOSDept.ofRequest(r).id : ''), deptName: (window.FOSDept ? FOSDept.ofRequest(r).nameAr : '')
       });
     });
     svc.forEach(r => {
       rows.push({
         at: r.createdAt || 0, id: r.id || '', kind: 'affairs', source: 'شؤون طلاب', title: (r.services || []).join('، ') || 'طلب خدمة',
         status: SS_STATUS[r.status] || 'جديد', tone: r.status === 'done' ? 'ok' : r.status === 'rejected' ? 'err' : 'wait',
-        view: 'ss-track', id2: r.id, code: r.code
+        view: 'ss-track', id2: r.id, code: r.code,
+        program: r.program || '', dept: r.dept || (window.FOSDept && r.program ? FOSDept.ofProgram(r.program).id : ''), deptName: r.deptName || (window.FOSDept && r.program ? FOSDept.ofProgram(r.program).nameAr : '')
       });
     });
     rows.sort((a, b) => new Date(b.at || 0) - new Date(a.at || 0));
     const counts = { all: rows.length, advising: rows.filter(r => r.kind === 'advising').length, affairs: rows.filter(r => r.kind === 'affairs').length };
-    const shown = unifiedFilter === 'all' ? rows : rows.filter(r => r.kind === unifiedFilter);
+    const shown = rows.filter(r => (unifiedFilter === 'all' || r.kind === unifiedFilter) && (unifiedDept === 'all' || (r.dept || '') === unifiedDept) && (unifiedProgram === 'all' || (r.program || '') === unifiedProgram));
+    const deptOpts = (window.FOSDept ? FOSDept.list() : []).map(d => '<option value="' + d.id + '"' + (unifiedDept === d.id ? ' selected' : '') + '>' + esc(d.nameAr) + '</option>').join('');
+    const progOpts = [...new Set(rows.map(r => r.program || '').filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar')).map(p => '<option value="' + esc(p) + '"' + (unifiedProgram === p ? ' selected' : '') + '>' + esc(p) + '</option>').join('');
     const filtersHtml =
       '<div class="v2-filters" role="group" aria-label="تصفية الطلبات">' +
       '<button type="button" class="v2-filter' + (unifiedFilter === 'all' ? ' active' : '') + '" onclick="FOSHub.setUnifiedFilter(\'all\')">الكل (' + counts.all + ')</button>' +
       '<button type="button" class="v2-filter' + (unifiedFilter === 'advising' ? ' active' : '') + '" onclick="FOSHub.setUnifiedFilter(\'advising\')">إرشاد أكاديمي (' + counts.advising + ')</button>' +
       '<button type="button" class="v2-filter' + (unifiedFilter === 'affairs' ? ' active' : '') + '" onclick="FOSHub.setUnifiedFilter(\'affairs\')">شؤون طلاب (' + counts.affairs + ')</button>' +
+      '<select class="form-control" style="width:auto" onchange="FOSHub.setUnifiedDept(this.value)"><option value="all">كل الأقسام</option>' + deptOpts + '</select>' +
+      '<select class="form-control" style="width:auto" onchange="FOSHub.setUnifiedProgram(this.value)"><option value="all">كل البرامج</option>' + progOpts + '</select>' +
       '</div>';
 
     if (!rows.length) {
@@ -293,7 +301,7 @@
     const done = rows.filter(r => r.tone === 'ok').length;
     const listHtml = shown.length ? shown.map((r) => '<div class="list-item ov-latest-row" data-unified-id="' + esc(r.id) + '" data-unified-kind="' + r.kind + '">' +
         '<div class="ov-latest-main"><b>' + esc(r.title) + '</b>' +
-        '<small>' + esc(r.id) + ' · ' + fmtDate(r.at) + '</small><div><span class="badge ' + (r.kind === 'advising' ? 'b-advising' : 'b-affairs') + '">' + esc(r.source) + '</span></div></div>' +
+        '<small>' + esc(r.id) + ' · ' + fmtDate(r.at) + '</small><div><span class="badge ' + (r.kind === 'advising' ? 'b-advising' : 'b-affairs') + '">' + esc(r.source) + '</span>' + ((r.deptName || r.program) ? ' <span class="text-xs text-muted">' + esc([r.deptName, r.program].filter(Boolean).join(' · ')) + '</span>' : '') + '</div></div>' +
         '<span class="badge ' + (r.tone === 'ok' ? 'badge-green' : r.tone === 'err' ? 'badge-red' : 'badge-blue') + '">' + esc(r.status) + '</span>' +
         '</div>').join('') : '<div class="empty"><i class="fas fa-inbox"></i>لا توجد طلبات في هذا التصنيف</div>';
     root.innerHTML = filtersHtml +
@@ -359,10 +367,12 @@
   window.FOSHub = {
     has: key => tabsFor(key).length > 0,
     tabs: key => tabsFor(key),
-    open, sync, build,
+    open, sync, build, renderNav,
     pendingCount: pendingAll,
     renderUnified, renderOverview,
-    setUnifiedFilter: f => { unifiedFilter = (f === 'advising' || f === 'affairs') ? f : 'all'; renderUnified(); }
+    setUnifiedFilter: f => { unifiedFilter = (f === 'advising' || f === 'affairs') ? f : 'all'; renderUnified(); },
+    setUnifiedDept: d => { unifiedDept = d || 'all'; renderUnified(); },
+    setUnifiedProgram: p => { unifiedProgram = p || 'all'; renderUnified(); }
   };
 
   /* عند استعادة الجلسة يُبنى الشريط قبل تحميل هذا الملف، لذا نعيد بناءه بعد بناء المساحات */
@@ -534,10 +544,14 @@
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
+  /* v2: كان boot() يعمل كل 500ms لمدة 5 دقائق ويعيد رسم القوائم باستمرار،
+     فيشعر المستخدم أن الصفحة تُعاد من البداية. الآن يتوقف فور نجاح التثبيت. */
   let bootTries = 0;
   const bootTimer = setInterval(() => {
     bootTries++;
-    if (bootTries > 600) { clearInterval(bootTimer); return; }
-    boot();
+    try { boot(); } catch (_) {}
+    const a = App();
+    if (a && a.__hubNav) { clearInterval(bootTimer); return; }
+    if (bootTries > 40) { clearInterval(bootTimer); }
   }, 500);
 })();

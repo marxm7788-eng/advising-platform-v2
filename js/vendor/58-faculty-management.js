@@ -79,9 +79,11 @@
     const usersKey = 'fos_v2_users';
     let users=[]; try { users=JSON.parse(localStorage.getItem(usersKey)||'[]'); } catch (_) {}
     const current = read(), i=current.findIndex(r => identity(r)===identity(member)); if(i<0)return;
-    const username = `fac-${String(i+1).padStart(3,'0')}`;
+    const num = (String(member.id || '').match(/\d+/) || [String(i + 1)])[0];
+    const username = `fac-${String(Number(num) || (i + 1)).padStart(3, '0')}`;
     if (users.some(u=>String(u.username)===username)) return alert('يوجد حساب بهذا المعرف بالفعل.');
-    users.push({username,password,role:'advisor',name:member.name,full_name:member.name,dept:member.department,facultyMemberId:member.id,email:member.email||'',is_active:true,createdAt:new Date().toISOString()});
+    const deptId = (window.FOSDept && FOSDept.idFromName(member.department)) || '';
+    users.push({username,password,role:'advisor',roles:[{code:'advisor'}],permissions:['students.view','applications.view','applications.approve','applications.reject','assignments.view'],name:member.name,full_name:member.name,dept:member.department,deptId:deptId,facultyMemberId:member.id,email:member.email||'',is_active:true,createdAt:new Date().toISOString()});
     localStorage.setItem(usersKey,JSON.stringify(users));
     current[i]={...current[i],accountUsername:username,accountStatus:'active',advisorActive:true,updatedAt:new Date().toISOString()}; write(current);
     alert(`تم إنشاء الحساب بنجاح.\nاسم المستخدم: ${username}\nاحتفظ بكلمة المرور التي حددها المدير.`);

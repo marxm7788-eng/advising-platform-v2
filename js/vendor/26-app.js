@@ -39,6 +39,48 @@
     }
   };
 
+  /* ===== الأقسام والبرامج (تنظيم الطلبات) ===== */
+  /* مصدر واحد لربط البرنامج بالقسم: برامج FOS_SEED تحمل dept.
+     أسماء الأقسام في ملفات الكلية قد تختلف لفظياً (مثلاً «قسم علم النبات»
+     = «النبات والميكروبيولوجي») فيُوحَّد كل ذلك هنا. */
+  const DEPT_ALIASES = {
+    'قسم الكيمياء': 'chem', 'الكيمياء': 'chem',
+    'قسم الفيزياء': 'phys', 'الفيزياء': 'phys',
+    'قسم الجيولوجيا': 'geo', 'الجيولوجيا': 'geo',
+    'قسم الرياضيات': 'math', 'الرياضيات': 'math',
+    'قسم علم الحيوان': 'zoo', 'علم الحيوان': 'zoo',
+    'قسم علم النبات': 'bot', 'النبات والميكروبيولوجي': 'bot', 'النبات': 'bot',
+    'قسم النبات والميكروبيولوجي': 'bot'
+  };
+  function deptList() { return (S.departments || []).slice(); }
+  function deptById(id) { return (S.departments || []).find(d => d.id === id) || null; }
+  function deptIdFromName(name) {
+    const n = String(name || '').trim().replace(/\s+/g, ' ');
+    if (DEPT_ALIASES[n]) return DEPT_ALIASES[n];
+    const hit = (S.departments || []).find(d => d.nameAr === n || ('قسم ' + d.nameAr) === n);
+    return hit ? hit.id : '';
+  }
+  function deptOfProgram(programName) {
+    const p = (S.programs || []).find(x => x.id === programName || x.nameAr === programName);
+    if (p && p.dept) { const d = deptById(p.dept); return { id: p.dept, nameAr: d ? d.nameAr : p.dept }; }
+    return { id: '', nameAr: '' };
+  }
+  function deptNameOf(id) { const d = deptById(id); return d ? d.nameAr : (id || ''); }
+  function deptOfUser(u) {
+    if (!u) return { id: '', nameAr: '' };
+    if (u.dept) { const id = deptIdFromName(u.dept) || u.dept; const d = deptById(id); return { id, nameAr: d ? d.nameAr : (u.deptName || u.dept || '') }; }
+    if (u.program) return deptOfProgram(u.program);
+    return { id: '', nameAr: '' };
+  }
+  function deptOfRequest(r) {
+    if (!r) return { id: '', nameAr: '' };
+    if (r.dept) { const d = deptById(r.dept); return { id: r.dept, nameAr: r.deptName || (d ? d.nameAr : r.dept) }; }
+    if (r.deptName) return { id: deptIdFromName(r.deptName), nameAr: r.deptName };
+    if (r.program) return deptOfProgram(r.program);
+    return { id: '', nameAr: '' };
+  }
+  window.FOSDept = { list: deptList, byId: deptById, idFromName: deptIdFromName, ofProgram: deptOfProgram, nameOf: deptNameOf, ofUser: deptOfUser, ofRequest: deptOfRequest };
+
   // Large files belong in IndexedDB, not localStorage (which has a small quota).
   function storeLocalAttachment(id, dataUrl) {
     return new Promise((resolve, reject) => {
@@ -132,7 +174,8 @@
   function canPage(pageId) {
     if (!currentUser) return false;
     if (pageId === 'academic-structure' || pageId === 'admin-settings') return false;
-    if (['study-plan','student-voice','voice-admin','conversations','export-print','imports','transcripts'].includes(pageId)) return false;
+    /* v2: كانت هذه الصفحات ممنوعة نهائياً بالخطأ، فكان الضغط عليها
+       يعيد المستخدم إلى الرئيسية دون فتح شيء. تُفتح الآن حسب صلاحيات الدور. */
     if (pageId === 'voice-dean') return ['dean','admin','student'].includes(currentUser.role);
     if (pageId === 'terms') return currentUser.role === 'dean' || currentUser.role === 'admin';
     if (pageId === 'support-cases') return ['advisor','coordinator','manager','vice','dean','admin'].includes(currentUser.role);
@@ -485,16 +528,16 @@
 
   async function handleRegister(e) {
     e.preventDefault();
-    if (window.FOS_MODE === 'local') return toast('إنشاء حسابات الطلاب يتطلب تفعيل المصادقة الرسمية؛ حساب العرض المحلي مخصص لمدير النظام فقط.', 'err');
     const name = document.getElementById('reg-name').value.trim();
     const code = document.getElementById('reg-code').value.trim();
     const password = document.getElementById('reg-password').value;
     const confirmPassword = document.getElementById('reg-password-confirm')?.value || '';
-    const level = 'المستوى الأول';
+    const level = (document.getElementById('reg-level')?.value || 'المستوى الأول');
     const hours = 0;
     const phone = (document.getElementById('reg-phone')?.value || '').trim();
-    const deptSection = '';
-    const program = null;
+    const program = (document.getElementById('reg-program')?.value || '').trim();
+    const deptInfo = program ? deptOfProgram(program) : { id: '', nameAr: '' };
+    const deptSection = deptInfo.id;
     if (password !== confirmPassword) {
       document.getElementById('reg-password-confirm')?.setCustomValidity('كلمتا المرور غير متطابقتين');
       document.getElementById('reg-password-confirm')?.reportValidity();
@@ -503,7 +546,8 @@
     if (!/^\d{4,}$/.test(code)) return toast('كود الطالب يجب أن يكون أرقاماً (4 على الأقل)', 'err');
     if (!/^01[0-9]{9}$/.test(phone)) return toast('رقم الهاتف يجب أن يكون 11 رقماً ويبدأ بـ 01', 'err');
     if (!name) return toast('أدخل الاسم رباعي', 'err');
-    const prog = null;
+    if (!program) return toast('اختر البرنامج الدراسي', 'err');
+    const prog = program ? ((S.programs || []).find(x => x.id === program || x.nameAr === program) || null) : null;
     if (window.FOS_MODE !== 'local' && !(window.DB && DB.isOnline && DB.isOnline())) return toast('خدمة التسجيل غير متاحة الآن. لم يتم حفظ بياناتك محليًا.', 'err');
     if (window.FOS_MODE !== 'local' && window.DB && DB.isOnline()) {
       const res = await DB.registerStudent({ name, code, password, level, program, dept: prog ? prog.dept : deptSection, phone, completedHours: hours });
@@ -517,7 +561,7 @@
     if (users.some(x => x.code === code || x.username === code)) return toast('كود الطالب مسجل مسبقاً', 'err');
     const nu = {
       username: code, password, role: 'student', name, code, level, program,
-      dept: null,
+      dept: deptInfo.id, deptName: deptInfo.nameAr,
       phone, advisor: load('assignments', {})[code] || null,
       gpa: 0, completedHours: hours, totalHours: 140, grades: []
     };
@@ -528,6 +572,96 @@
     toast('تم إنشاء الحساب بنجاح');
     enterApp();
   }
+
+  /* ===== حسابات تجريبية للتجربة (محلية فقط، بلا كلمات مرور في الكود) ===== */
+  /* كلمة المرور تُولَّد عشوائياً على الجهاز عند إنشاء الحساب ولا تُكتب
+     في الكود أبداً؛ الدخول التجريبي يتم بزر واحد دون كتابة كلمة مرور.
+     ملاحظة: ensureLocalDemoUsers يحذف أسماء (advisor, affairs, dean, 2023001)
+     عند كل دخول، لذلك يستخدم الحساب التجريبي 2023007 و demo-advisor. */
+  function demoPassword() {
+    try {
+      const a = new Uint8Array(12);
+      if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(a);
+      else for (let i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256);
+      return 'demo-' + Array.from(a).map(x => x.toString(36)).join('').slice(0, 16);
+    } catch (_) { return 'demo-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
+  }
+  function ensureDemoStudent() {
+    const users = load('users', []);
+    let st = users.find(u => u.username === '2023007');
+    if (!st) {
+      st = { id: 'u_demo_student', username: '2023007', password: demoPassword(), name: 'أحمد محمد علي (طالب تجريبي)', code: '2023007', role: 'student', roles: [{ code: 'student' }], permissions: ['applications.create', 'applications.view', 'academic.view', 'forms.view'], level: 'المستوى الثاني', program: 'برنامج الكيمياء', dept: 'chem', deptName: 'الكيمياء', phone: '01000000007', gpa: 3.2, completedHours: 62, totalHours: 140, grades: [], is_active: true, is_student: true, isDemo: true, createdAt: new Date().toISOString() };
+      users.push(st); save('users', users);
+    }
+    return st;
+  }
+  function ensureDemoAdvisor() {
+    const users = load('users', []);
+    let adv = users.find(u => u.username === 'demo-advisor');
+    if (!adv) {
+      adv = { id: 'u_demo_advisor', username: 'demo-advisor', password: demoPassword(), name: 'د. ولاء عادل الحامدي (مرشدة تجريبية)', role: 'advisor', roles: [{ code: 'advisor' }], permissions: ['students.view', 'applications.view', 'applications.approve', 'applications.reject', 'assignments.view'], dept: 'chem', deptName: 'الكيمياء', phone: '', email: 'demo-advisor@local', is_active: true, isDemo: true, createdAt: new Date().toISOString() };
+      users.push(adv); save('users', users);
+    }
+    return adv;
+  }
+  function seedDemoRequests() {
+    const st = ensureDemoStudent(); const adv = ensureDemoAdvisor();
+    const asg = load('assignments', {}); if (!asg[st.code]) { asg[st.code] = adv.id; save('assignments', asg); }
+    const reqs = load('requests', []);
+    if (!reqs.some(r => r.isDemoSeed)) {
+      const now = new Date().toISOString();
+      reqs.unshift({ id: 'REQ-DEMO-1', type: 'adddrop', formTitle: 'حذف وإضافة مقررات', studentName: st.name, studentCode: st.code, studentUsername: st.code, level: st.level, program: st.program, dept: 'chem', deptName: 'الكيمياء', year: '2026 / 2027', semester: 'الفصل الأول', phone: st.phone, completedHours: st.completedHours, registeredHours: 15, courses: [{ code: 'CHEM210', name: 'كيمياء عضوية (1)', hours: 3, action: 'register' }], studentNotes: 'طلب تجريبي للعرض فقط', createdAt: now, updatedAt: now, status: 'pending_advisor', currentStep: 0, isDemoSeed: true, history: [{ step: 'submit', by: st.name, role: 'student', action: 'submit', note: '', at: now }], advisorUsername: adv.username });
+      save('requests', reqs);
+    }
+    let ss = [];
+    try { ss = JSON.parse(localStorage.getItem('fos_v2_ss_requests_v2') || '[]'); } catch (_) { ss = []; }
+    if (Array.isArray(ss) && !ss.some(r => r.isDemoSeed)) {
+      ss.unshift({ id: 'SCI-2026-000001', code: '202607', kind: 'student', level: st.level, hours: String(st.completedHours), name: st.name, program: st.program, dept: 'chem', deptName: 'الكيمياء', no: st.code, phone: st.phone, email: '', year: '', services: ['بيان حالة'], details: 'طلب تجريبي للعرض فقط', status: 'new', reply: '', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), createdBy: st.code, isDemoSeed: true });
+      try { localStorage.setItem('fos_v2_ss_requests_v2', JSON.stringify(ss)); } catch (_) {}
+    }
+  }
+  function tryDemo(kind) {
+    try {
+      if (kind === 'advisor') {
+        const adv = ensureDemoAdvisor(); seedDemoRequests();
+        currentUser = saveSession(adv);
+      } else {
+        const st = ensureDemoStudent(); ensureDemoAdvisor(); seedDemoRequests();
+        currentUser = saveSession(st);
+      }
+      toast('تم الدخول بالحساب التجريبي');
+      showGreeting('hi', (currentUser && currentUser.name) || '');
+      window.setTimeout(enterApp, 650);
+    } catch (err) { console.error(err); toast('تعذر فتح الحساب التجريبي', 'err'); }
+  }
+
+  /* ===== تثبيت التطبيق (PWA) ===== */
+  let deferredInstallPrompt = null;
+  function updateInstallButtons(show) {
+    document.querySelectorAll('#pwa-install-btn, #pwa-install-btn-app').forEach(b => { if (b) b.hidden = !show; });
+  }
+  function initPWA() {
+    try {
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
+      }
+    } catch (_) {}
+    window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstallPrompt = e; updateInstallButtons(true); });
+    window.addEventListener('appinstalled', () => { deferredInstallPrompt = null; updateInstallButtons(false); });
+    /* الزر ظاهر دائماً: إن لم يصل حدث التثبيت (مثل سفاري) يفتح إرشادات التثبيت اليدوي. */
+    updateInstallButtons(true);
+  }
+  function installApp() {
+    if (deferredInstallPrompt) {
+      const p = deferredInstallPrompt; deferredInstallPrompt = null;
+      try { p.prompt(); if (p.userChoice) p.userChoice.then(() => updateInstallButtons(false)).catch(() => {}); } catch (_) {}
+      return;
+    }
+    const m = document.getElementById('pwa-help');
+    if (m) { m.hidden = false; }
+    else toast('للتثبيت: من قائمة المتصفح اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية»');
+  }
+  function closePwaHelp() { const m = document.getElementById('pwa-help'); if (m) m.hidden = true; }
 
   function showGreeting(kind, name, done) {
     const old = document.getElementById('greet-overlay');
@@ -640,6 +774,9 @@
   function buildSidebar() {
     const nav = document.getElementById('sidebar-nav');
     if (nav) nav.classList.toggle('student-nav-polish', !!currentUser && currentUser.role === 'student');
+    /* v2: الشريط الجانبي الموحّد يبنيه 66-hub-ia.js (أقسام منظمة).
+       كان الكتالوج المسطّح هنا يتصارع معه ويعيد ترتيب القائمة. */
+    if (window.FOSHub && typeof FOSHub.renderNav === 'function') { try { FOSHub.renderNav(); } catch (_) {} return; }
     const catalog = [
       { section: 'الرئيسية' },
       { id: 'admin-dashboard', icon: 'fa-th-large', label: 'مركز مدير النظام' },
@@ -3559,7 +3696,7 @@ ${coverPage}${pages}
   function academicRequestRemoveRow(id){academicRequestRows=academicRequestRows.filter(r=>r.id!==id);const tr=document.querySelector(`#ar-course-rows tr[data-row-id="${id}"]`);if(tr)tr.remove();document.querySelectorAll('#ar-course-rows tr').forEach((tr,i)=>tr.cells[0].textContent=String(i+1));academicRequestUpdateTotals();}
   function academicRequestUpdateTotals(){const total=academicRequestRows.reduce((n,r)=>n+Number(r.hours||0),0);const el=document.getElementById('ar-total-hours');if(el)el.textContent='إجمالي الساعات: '+total;}
   function academicRequestBuildReview(){const d=academicRequestStudentData();const def=academicRequestDefinitions[currentFormType];const total=academicRequestRows.reduce((n,r)=>n+Number(r.hours||0),0);const rows=academicRequestRows.map((r,i)=>`<tr><td>${i+1}</td><td>${arEsc(r.name)}</td><td>${arEsc(r.code)}</td><td>${r.hours}</td>${currentFormType==='concurrent'?`<td>${arEsc(r.prerequisites||'—')}</td><td>تحتاج إلى مراجعة</td>`:''}</tr>`).join('');const kind=document.getElementById('ar-increase-kind');const more=currentFormType==='increase'?`<p><b>نوع الزيادة:</b> ${arEsc(kind?.selectedOptions[0]?.textContent||'—')}</p>`:currentFormType==='gpa'?`<p><b>الحد الأقصى:</b> 12 ساعة معتمدة — <b>المختار:</b> ${total} ساعة</p>`:'';const box=document.getElementById('ar-review-summary');if(box)box.innerHTML=`<div class="ad-review-card"><h4>بيانات الطالب</h4><p><b>الاسم:</b> ${arEsc(d.name)}　 <b>الكود:</b> ${arEsc(d.code)}</p><p><b>المستوى:</b> ${arEsc(document.getElementById('ar-level')?.value)}　 <b>البرنامج:</b> ${arEsc(d.program||'غير متاح')}</p><p><b>العام:</b> ${arEsc(document.getElementById('ar-year')?.value)}　 <b>الفصل:</b> ${arEsc(document.getElementById('ar-semester')?.value)}</p>${more}<h4 class="mt-3">المقررات</h4><div class="table-responsive"><table class="data"><thead><tr><th>#</th><th>المقرر</th><th>الكود</th><th>الساعات</th>${currentFormType==='concurrent'?'<th>المتطلب السابق</th><th>الحالة</th>':''}</tr></thead><tbody>${rows}</tbody></table></div><p><b>إجمالي الساعات المختارة:</b> ${total}</p><p><b>ملاحظات الطالب:</b> ${arEsc(document.getElementById('ar-student-notes')?.value||'—')}</p><p class="text-muted text-xs">سيُرسل الطلب إلى مسار المراجعة الحالي. لم يتم تنفيذ التسجيل الأكاديمي بهذه الخطوة.</p></div>`;}
-  async function academicRequestSubmit(){if(!currentUser||currentUser.role!=='student')return toast('لا تملك صلاحية تقديم هذا الطلب','err');if(!document.getElementById('ar-final-confirm')?.checked)return toast('يرجى تأكيد الإقرار قبل الإرسال','err');const btn=document.getElementById('ar-submit');if(btn){btn.disabled=true;btn.classList.add('is-loading');}const d=academicRequestStudentData();const def=academicRequestDefinitions[currentFormType];const now=new Date().toISOString();const kind=document.getElementById('ar-increase-kind')?.value||null;const total=academicRequestRows.reduce((n,r)=>n+Number(r.hours||0),0);const notes=(document.getElementById('ar-student-notes')?.value||'').trim();const courses=academicRequestRows.map(r=>({name:r.name.trim(),code:r.code.trim(),hours:Number(r.hours),prerequisites:r.prerequisites||'',action:'register',academicChecks:r.checks}));const req={id:'REQ-'+Date.now(),type:currentFormType,formTitle:def.title,studentName:d.name,studentCode:d.code,level:document.getElementById('ar-level').value,program:d.program,year:document.getElementById('ar-year').value,semester:document.getElementById('ar-semester').value,phone:d.phone,completedHours:d.completedHours,registeredHours:d.registeredHours,courses,studentNotes:[notes,`إجمالي الساعات المطلوبة: ${total}`,kind?`نوع زيادة العبء: ${kind}`:''].filter(Boolean).join('\n'),academicRequest:{kind,totalHours:total,gpa:d.gpa,completedHours:d.completedHours,registeredHours:d.registeredHours,eligibilityReview:(d.gpa===null||d.completedHours===null||d.registeredHours===null)?'needs_review':'review_required',prerequisitesReview:'needs_review',conflictReview:'needs_review',concurrencyReview:'needs_review',sectionStatusReview:'needs_review',studentDeclaration:true,submittedAt:now,advisorRecommendation:null,reviewNotes:[],executionDate:null},declarationAccepted:true,createdAt:now,status:'pending_advisor',currentStep:0,history:[{step:'submit',by:d.name||'الطالب',role:'student',action:'submit',note:notes,at:now}],advisorUsername:d.code?(currentUser.advisor||load('assignments',{})[d.code]||null):null};
+  async function academicRequestSubmit(){if(!currentUser||currentUser.role!=='student')return toast('لا تملك صلاحية تقديم هذا الطلب','err');if(!document.getElementById('ar-final-confirm')?.checked)return toast('يرجى تأكيد الإقرار قبل الإرسال','err');const btn=document.getElementById('ar-submit');if(btn){btn.disabled=true;btn.classList.add('is-loading');}const d=academicRequestStudentData();const def=academicRequestDefinitions[currentFormType];const now=new Date().toISOString();const kind=document.getElementById('ar-increase-kind')?.value||null;const total=academicRequestRows.reduce((n,r)=>n+Number(r.hours||0),0);const notes=(document.getElementById('ar-student-notes')?.value||'').trim();const courses=academicRequestRows.map(r=>({name:r.name.trim(),code:r.code.trim(),hours:Number(r.hours),prerequisites:r.prerequisites||'',action:'register',academicChecks:r.checks}));const req={id:'REQ-'+Date.now(),type:currentFormType,formTitle:def.title,studentName:d.name,studentCode:d.code,level:document.getElementById('ar-level').value,program:d.program,dept:(deptOfUser(currentUser).id || deptOfProgram(d.program).id),deptName:(deptOfUser(currentUser).nameAr || deptOfProgram(d.program).nameAr),year:document.getElementById('ar-year').value,semester:document.getElementById('ar-semester').value,phone:d.phone,completedHours:d.completedHours,registeredHours:d.registeredHours,courses,studentNotes:[notes,`إجمالي الساعات المطلوبة: ${total}`,kind?`نوع زيادة العبء: ${kind}`:''].filter(Boolean).join('\n'),academicRequest:{kind,totalHours:total,gpa:d.gpa,completedHours:d.completedHours,registeredHours:d.registeredHours,eligibilityReview:(d.gpa===null||d.completedHours===null||d.registeredHours===null)?'needs_review':'review_required',prerequisitesReview:'needs_review',conflictReview:'needs_review',concurrencyReview:'needs_review',sectionStatusReview:'needs_review',studentDeclaration:true,submittedAt:now,advisorRecommendation:null,reviewNotes:[],executionDate:null},declarationAccepted:true,createdAt:now,status:'pending_advisor',currentStep:0,history:[{step:'submit',by:d.name||'الطالب',role:'student',action:'submit',note:notes,at:now}],advisorUsername:d.code?(currentUser.advisor||load('assignments',{})[d.code]||null):null};
     try{if(window.DB&&DB.isOnline()){const res=await DB.createApplication(req);if(!res||!res.ok)throw new Error(res?.error||'تعذر حفظ الطلب على الخادم');await notifyRoute(req,`طلب جديد: ${req.formTitle} — ${req.studentName}`,{title:'طلب أكاديمي جديد',type:'info'});}else{const requests=load('requests',[]);requests.unshift(req);save('requests',requests);await notifyRoute(req,`طلب جديد: ${req.formTitle} — ${req.studentName}`,{title:'طلب أكاديمي جديد',type:'info'});}const root=document.getElementById('view-form-fill');root.innerHTML=`<div class="ad-success-card"><div class="ad-success-mark"><i class="fas fa-check"></i></div><div class="fw-extrabold">تم إرسال الطلب للمراجعة</div><p>تم حفظ طلبك وإرساله إلى مسار المراجعة. لم يتم تسجيل المقررات أو تغيير العبء أو المعدل الأكاديمي تلقائيًا.</p><div class="ad-reference"><small>الرقم المرجعي للطلب</small><strong>${arEsc(req.id)}</strong></div><div class="flex gap-2 justify-center flex-wrap"><button type="button" class="btn btn-primary" onclick="App.navigate('my-requests')">متابعة طلباتي</button><button type="button" class="btn btn-outline" onclick="App.navigate('forms-list')">العودة للنماذج</button></div></div>`;toast('تم تقديم الطلب بنجاح — '+req.id);}catch(err){console.error(err);toast(err.message||'حدث خطأ أثناء حفظ الطلب','err');if(btn){btn.disabled=false;btn.classList.remove('is-loading');}}
   }
 
@@ -3714,6 +3851,8 @@ ${coverPage}${pages}
       studentCode: fd.get('studentCode'),
       level: fd.get('level'),
       program: fd.get('program'),
+      dept: (deptOfUser(currentUser).id || deptOfProgram(fd.get('program')).id),
+      deptName: (deptOfUser(currentUser).nameAr || deptOfProgram(fd.get('program')).nameAr),
       year: fd.get('year'),
       semester: fd.get('semester'),
       courses,
@@ -3983,6 +4122,7 @@ ${coverPage}${pages}
       return `<div class="list-item" onclick="App.viewRequest('${r.id}','my-requests')">
         <div><div class="fw-bold">${r.formTitle}</div>
         <div class="text-xs text-muted">${r.id} · ${new Date(r.createdAt).toLocaleString('ar-EG')}</div>
+        ${(() => { const dp = deptOfRequest(r); const t = [dp.nameAr, r.program].filter(Boolean).join(' · '); return t ? `<div class="text-xs text-muted">${t}</div>` : ''; })()}
         ${progressHTML(r)}</div>
         <span class="badge ${st.cls}">${st.label}</span>
       </div>`;
@@ -4053,6 +4193,7 @@ ${coverPage}${pages}
         <div><span class="text-muted">الكود:</span> <b>${r.studentCode}</b></div>
         <div><span class="text-muted">المستوى:</span> <b>${r.level || '—'}</b></div>
         <div><span class="text-muted">البرنامج:</span> <b>${r.program || '—'}</b></div>
+        <div><span class="text-muted">القسم:</span> <b>${deptOfRequest(r).nameAr || '—'}</b></div>
         <div><span class="text-muted">العام:</span> <b>${r.year || '—'}</b></div>
         <div><span class="text-muted">الفصل:</span> <b>${r.semester || '—'}</b></div>
       </div>
@@ -4158,12 +4299,27 @@ ${coverPage}${pages}
     const filter = document.getElementById('inbox-filter')?.value || 'pending';
     if (filter === 'pending') list = list.filter(canAction);
     else if (currentUser.role === 'advisor') list = list.filter(r => !r.advisorUsername || r.advisorUsername === currentUser.username);
+    const deptSel = document.getElementById('inbox-dept');
+    if (deptSel && !deptSel.dataset.filled) {
+      deptSel.dataset.filled = '1';
+      deptList().forEach(d => { const o = document.createElement('option'); o.value = d.id; o.textContent = d.nameAr; deptSel.appendChild(o); });
+    }
+    const progSel = document.getElementById('inbox-program');
+    if (progSel && !progSel.dataset.filled) {
+      progSel.dataset.filled = '1';
+      (S.programs || []).forEach(p => { const o = document.createElement('option'); o.value = p.id; o.textContent = p.nameAr; progSel.appendChild(o); });
+    }
+    const fDept = deptSel?.value || 'all';
+    const fProg = progSel?.value || 'all';
+    if (fDept !== 'all') list = list.filter(r => deptOfRequest(r).id === fDept);
+    if (fProg !== 'all') list = list.filter(r => (r.program || '') === fProg);
     if (!list.length) { el.innerHTML = '<div class="empty"><i class="fas fa-check-circle"></i>لا توجد طلبات</div>'; return; }
     el.innerHTML = list.map(r => {
       const st = statusInfo(r);
       return `<div class="list-item" onclick="App.viewRequest('${r.id}','staff-inbox')">
         <div><div class="fw-bold">${r.formTitle}</div>
         <div class="text-sm">${r.studentName} — ${r.studentCode}</div>
+        <div class="text-xs text-muted">${[deptOfRequest(r).nameAr, r.program].filter(Boolean).join(' · ') || '—'}</div>
         <div class="text-xs text-muted">${new Date(r.createdAt).toLocaleString('ar-EG')}</div>
         ${progressHTML(r)}</div>
         <span class="badge ${st.cls}">${st.label}</span>
@@ -4236,7 +4392,7 @@ ${coverPage}${pages}
       const status = statusInfo(r);
       const stamp = r.createdAt && !Number.isNaN(new Date(r.createdAt).getTime()) ? new Date(r.createdAt).toLocaleDateString('ar-EG', { day:'numeric', month:'short', year:'numeric' }) : 'تاريخ غير محدد';
       const actionable = canAction(r);
-      return `<button type="button" class="dean-request-row" onclick="App.viewRequest('${esc(r.id)}','dean-dashboard')"><span class="dean-request-mark ${r.status === 'rejected' ? 'rejected' : r.status === 'executed' ? 'complete' : ''}"><i class="fas ${r.status === 'rejected' ? 'fa-xmark' : r.status === 'executed' ? 'fa-check' : 'fa-file-lines'}"></i></span><span class="dean-request-main"><b>${esc(r.formTitle || 'طلب أكاديمي')}</b><small>${esc(r.studentName || 'طالب')} · ${esc(r.studentCode || '—')} · ${esc(r.program || '—')}</small><small>${esc(stamp)} · ${esc(r.id || '')}</small></span><span class="dean-request-status ${status.cls}">${esc(status.label)}</span>${actionable ? '<span class="dean-action-hint">يتطلب إجراء</span>' : ''}<i class="fas fa-chevron-left dean-request-arrow"></i></button>`;
+      return `<button type="button" class="dean-request-row" onclick="App.viewRequest('${esc(r.id)}','dean-dashboard')"><span class="dean-request-mark ${r.status === 'rejected' ? 'rejected' : r.status === 'executed' ? 'complete' : ''}"><i class="fas ${r.status === 'rejected' ? 'fa-xmark' : r.status === 'executed' ? 'fa-check' : 'fa-file-lines'}"></i></span><span class="dean-request-main"><b>${esc(r.formTitle || 'طلب أكاديمي')}</b><small>${esc(r.studentName || 'طالب')} · ${esc(r.studentCode || '—')} · ${esc(r.program || '—')}${deptOfRequest(r).nameAr ? ' · ' + esc(deptOfRequest(r).nameAr) : ''}</small><small>${esc(stamp)} · ${esc(r.id || '')}</small></span><span class="dean-request-status ${status.cls}">${esc(status.label)}</span>${actionable ? '<span class="dean-action-hint">يتطلب إجراء</span>' : ''}<i class="fas fa-chevron-left dean-request-arrow"></i></button>`;
     }).join('') : `<div class="dean-empty"><i class="fas fa-inbox"></i><span>${q ? 'لا توجد نتائج مطابقة للبحث.' : 'لا توجد طلبات في هذا التصنيف.'}</span></div>`;
     const oldStudents = document.getElementById('dean-students');
     if (oldStudents) oldStudents.innerHTML = '';
@@ -5051,7 +5207,7 @@ ${coverPage}${pages}
     renderStudyCourses,
     fillStudyPrograms,
     onRegDeptChange,
-    switchTab, handleLogin, handleRegister, setupAdmin, logout, confirmLogout, cancelLogout, navigate, toggleNavGroup,
+    switchTab, handleLogin, handleRegister, setupAdmin, tryDemo, installApp, closePwaHelp, logout, confirmLogout, cancelLogout, navigate, toggleNavGroup,
     openForm, addCourseRow, onTranscript, onAddDropTranscript, submitForm,
     academicRequestContinue, academicRequestAddRow, academicRequestRemoveRow, academicRequestUpdateTotals, academicRequestSubmit,
     toggleFormsCategory, addDropContinueFromInstructions, addDropBack,
@@ -5094,6 +5250,7 @@ ${coverPage}${pages}
   });
 
   updateLocalDemoUI();
+  initPWA();
   document.getElementById('login-form').onsubmit = handleLogin;
   document.getElementById('register-form').onsubmit = handleRegister;
   const regCodeInput = document.getElementById('reg-code');

@@ -10,6 +10,9 @@
   <link rel="apple-touch-icon" sizes="180x180" href="assets/3-apple-touch-icon.png?v=2" />
   <link rel="manifest" href="62-manifest.webmanifest" />
   <meta name="theme-color" content="#0c1e36" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <script>
     try {
       if (localStorage.getItem('fos_ui_theme_v1') === 'dark') document.documentElement.dataset.theme = 'dark';
@@ -33,6 +36,16 @@
 </head>
 <body>
   <div id="toast" class="toast"></div>
+
+  <!-- تثبيت التطبيق: إرشادات يدوية عند عدم توفر نافذة التثبيت (مثل سفاري) -->
+  <div id="pwa-help" class="logout-confirm-overlay" role="dialog" aria-modal="true" aria-labelledby="pwa-help-title" hidden onclick="if(event.target===this)App.closePwaHelp()">
+    <section class="logout-confirm-dialog">
+      <div class="logout-confirm-icon"><i class="fas fa-download" aria-hidden="true"></i></div>
+      <h2 id="pwa-help-title">تثبيت التطبيق على هاتفك</h2>
+      <p style="text-align:right">على أندرويد (كروم): افتح قائمة المتصفح (⋮) ثم اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».<br/>على آيفون (سفاري): اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية».</p>
+      <div class="logout-confirm-actions"><button type="button" class="logout-cancel-btn" onclick="App.closePwaHelp()">إغلاق</button></div>
+    </section>
+  </div>
 
   <!-- ========== LANDING ========== -->
   <div id="landing" class="landing-page">
@@ -58,6 +71,9 @@
           </div>
           <button type="button" class="theme-toggle-btn landing-theme-toggle" id="theme-toggle" aria-label="تفعيل الوضع الداكن" aria-pressed="false" title="تفعيل الوضع الداكن">
             <i class="fas fa-moon" aria-hidden="true"></i><span class="sr-only" id="theme-toggle-label">تفعيل الوضع الداكن</span>
+          </button>
+          <button type="button" class="theme-toggle-btn" id="pwa-install-btn" hidden aria-label="تثبيت التطبيق" title="تثبيت التطبيق" onclick="App.installApp()">
+            <i class="fas fa-download" aria-hidden="true"></i><span class="sr-only">تثبيت التطبيق</span>
           </button>
         </div>
       </header>
@@ -139,6 +155,15 @@
               </div>
               <button type="submit" class="btn btn-primary btn-block btn-login-main"><i class="fas fa-user-shield"></i> إنشاء حساب مدير النظام</button>
             </form>
+            <div class="demo-trial-box" id="demo-trial-box">
+              <div class="demo-trial-title"><i class="fas fa-flask"></i> جرّب المنصة بحساب تجريبي</div>
+              <p class="text-xs text-muted">حسابات تجريبية تُنشأ على هذا الجهاز فقط — بدون بيانات حقيقية وبدون كلمة مرور تُحفظ في المنصة.</p>
+              <div class="flex gap-2 flex-wrap">
+                <button type="button" class="btn btn-teal btn-sm" onclick="App.tryDemo('student')"><i class="fas fa-user-graduate"></i> جرّب كطالب تجريبي</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="App.tryDemo('advisor')"><i class="fas fa-user-tie"></i> جرّب كمرشد تجريبي</button>
+              </div>
+              <div class="text-xs text-muted mt-1">الطالب التجريبي: كود 2023007 — برنامج الكيمياء. المرشد التجريبي: demo-advisor — قسم الكيمياء.</div>
+            </div>
             <div id="local-demo-note" class="local-demo-note hidden" role="note">لا توجد كلمة مرور افتراضية في هذه النسخة. عند أول تشغيل أنشئ كلمة مرور مدير النظام من صفحة الدخول. إنشاء حسابات الطلاب يتطلب ربط المصادقة الرسمية.</div>
             <form id="register-form" class="hidden">
               <div class="form-group"><label>الاسم بالكامل</label><input class="form-control" id="reg-name" required placeholder="الاسم رباعي" autocomplete="name" /></div>
@@ -148,6 +173,9 @@
               </div>
               <div class="form-group password-confirm-group"><label for="reg-password-confirm">تأكيد كلمة المرور</label><input class="form-control" id="reg-password-confirm" type="password" required minlength="4" placeholder="أعد كتابة كلمة المرور" autocomplete="new-password" aria-describedby="password-match-text" /><div id="password-match-text" class="password-match-text" aria-live="polite"></div></div>
               <div class="form-group"><label>رقم الهاتف</label><input class="form-control" id="reg-phone" required placeholder="01xxxxxxxxx" pattern="01[0-9]{9}" maxlength="11" inputmode="numeric" /></div>
+              <div class="form-group"><label>الشعبة</label><select class="form-control" id="reg-dept" onchange="App.onRegDeptChange()"><option value="">— اختر الشعبة —</option><option value="physical">العلوم الفيزيائية</option><option value="biological">العلوم البيولوجية</option><option value="geological">العلوم الجيولوجية</option><option value="special">البرامج الخاصة</option></select></div>
+              <div class="form-group"><label>البرنامج الدراسي</label><select class="form-control" id="reg-program"><option value="">— اختر الشعبة أولاً —</option></select></div>
+              <div class="form-group"><label>المستوى الدراسي</label><select class="form-control" id="reg-level"><option>المستوى الأول</option><option>المستوى الثاني</option><option>المستوى الثالث</option><option>المستوى الرابع</option></select></div>
               <button type="submit" class="btn btn-teal btn-block btn-login-main">إنشاء حساب</button>
             </form>
           </div>
@@ -207,6 +235,9 @@
             <span id="app-environment-pill" class="environment-pill" role="status" hidden></span>
             <button type="button" class="theme-toggle-btn" id="theme-toggle-app" aria-label="تفعيل الوضع الداكن" aria-pressed="false" title="تفعيل الوضع الداكن">
               <i class="fas fa-moon" aria-hidden="true"></i><span class="sr-only">تفعيل الوضع الداكن</span>
+            </button>
+            <button type="button" class="theme-toggle-btn" id="pwa-install-btn-app" hidden aria-label="تثبيت التطبيق" title="تثبيت التطبيق" onclick="App.installApp()">
+              <i class="fas fa-download" aria-hidden="true"></i><span class="sr-only">تثبيت التطبيق</span>
             </button>
             <button type="button" class="notif-bell-btn" id="notif-bell" onclick="App.openNotifications()" title="الإشعارات">
               <i class="fas fa-bell"></i>
@@ -413,11 +444,13 @@
 
           <!-- Staff inbox -->
           <div id="view-staff-inbox" class="view hidden">
-            <div class="flex gap-2 mb-3">
+            <div class="flex gap-2 mb-3 flex-wrap">
               <select class="form-control" id="inbox-filter" style="width:auto" onchange="App.renderStaffInbox()">
                 <option value="pending">بانتظار مراجعتي</option>
                 <option value="all">الكل</option>
               </select>
+              <select class="form-control" id="inbox-dept" style="width:auto" onchange="App.renderStaffInbox()"><option value="all">كل الأقسام</option></select>
+              <select class="form-control" id="inbox-program" style="width:auto" onchange="App.renderStaffInbox()"><option value="all">كل البرامج</option></select>
             </div>
             <div id="staff-list"></div>
           </div>
@@ -588,6 +621,9 @@
   <script src="js/vendor/65-advising-ext2.js?v=3"></script>
   <script src="js/vendor/66-hub-ia.js?v=1"></script>
   <script src="js/vendor/41-ui-enhancements.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('./sw.js').catch(function () {}); }); }
+  </script>
 </body>
 </html>
 

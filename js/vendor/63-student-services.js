@@ -26,14 +26,15 @@
   let draft = null;      // بيانات الطلب أثناء فتح الاستبيان
   let survey = null;     // الاستبيان المحفوظ للطلب الحالي
   let open = null;       // طلب مفتوح في الإدارة
-  let filt = { q: '', status: '' };
+  let filt = { q: '', status: '', dept: 'all', program: 'all' };
 
   /* ---------- تقديم طلب ---------- */
   function field(label, req, inner, hint) { return `<div class="form-group"><label>${label}${req ? ' <span style="color:var(--danger)">*</span>' : ''}</label>${inner}${hint ? `<div class="text-xs text-muted mt-1">${hint}</div>` : ''}</div>`; }
   function renderNew() {
     const el = root('ss-new'); if (!el) return;
     const u = user() || {}; const stu = u.role === 'student';
-    const d = draft || { kind: '', level: '', hours: stu ? (u.completedHours || '') : '', name: stu ? (u.name || '') : '', program: stu ? (u.program || '') : '', no: stu ? (u.code || '') : '', phone: stu ? (u.phone || '') : '', email: '', year: '', services: [], details: '' };
+    const d = draft || { kind: '', level: '', hours: stu ? (u.completedHours || '') : '', name: stu ? (u.name || '') : '', program: stu ? (u.program || '') : '', dept: stu ? (u.dept || '') : '', no: stu ? (u.code || '') : '', phone: stu ? (u.phone || '') : '', email: '', year: '', services: [], details: '' };
+    const deptId = (window.FOSDept && (FOSDept.idFromName(d.dept) || d.dept)) || d.dept || '';
     const grad = d.kind === 'graduate';
     el.innerHTML = `<div class="card"><div class="card-header"><div class="fw-extrabold">تقديم طلب جديد</div></div><div class="card-body">
       <form id="ss-form" onsubmit="StudentServices.submit(event)" novalidate>
@@ -43,6 +44,7 @@
           ${field('المستوى الدراسي', false, `<select class="form-control" name="level"><option value="">اختر المستوى</option>${LEVELS.map(l => `<option ${d.level === l ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}
           ${field('الساعات المجتازة', true, `<input class="form-control" name="hours" type="number" min="0" value="${esc(d.hours)}" placeholder="اكتب عدد الساعات التي اجتزتها">`, 'الساعات المجتازة بنجاح حتى الآن.')}
           ${field('اسم البرنامج', true, `<input class="form-control" name="program" value="${esc(d.program)}" placeholder="اكتب اسم البرنامج">`)}
+          ${field('القسم العلمي', true, `<select class="form-control" name="dept"><option value="">اختر القسم</option>${(window.FOS_SEED && FOS_SEED.departments || []).map(x => `<option value="${x.id}" ${deptId === x.id ? 'selected' : ''}>${x.nameAr}</option>`).join('')}</select>`)}
           ${field('الرقم الجامعي / رقم الجلوس', false, `<input class="form-control" name="no" inputmode="numeric" value="${esc(d.no)}">`)}
           ${field('رقم الهاتف', true, `<input class="form-control" name="phone" type="tel" dir="ltr" style="text-align:right" value="${esc(d.phone)}" placeholder="01xxxxxxxxx">`)}
           ${field('البريد الإلكتروني', false, `<input class="form-control" name="email" type="email" dir="ltr" style="text-align:right" value="${esc(d.email)}" placeholder="name@example.com">`)}
@@ -59,7 +61,7 @@
   function collect() {
     const f = document.getElementById('ss-form'); if (!f) return draft;
     const g = n => String((f.querySelector(`[name="${n}"]`) || {}).value || '').trim();
-    return { kind: g('kind'), level: g('level'), hours: g('hours'), name: g('name'), program: g('program'), no: g('no'), phone: g('phone'), email: g('email'), year: g('year'), details: g('details'), services: [...f.querySelectorAll('[name=service]:checked')].map(x => x.value) };
+    return { kind: g('kind'), level: g('level'), hours: g('hours'), name: g('name'), program: g('program'), dept: g('dept'), no: g('no'), phone: g('phone'), email: g('email'), year: g('year'), details: g('details'), services: [...f.querySelectorAll('[name=service]:checked')].map(x => x.value) };
   }
   function kindChange() { draft = collect(); renderNew(); }
   function submit(ev) {
@@ -69,13 +71,14 @@
     if (!d.kind) return bad('اختر صفة مقدم الطلب', 'kind');
     if (d.hours === '' || Number(d.hours) < 0) return bad('اكتب عدد الساعات المجتازة', 'hours');
     if (!d.program) return bad('اكتب اسم البرنامج', 'program');
+    if (!d.dept) return bad('اختر القسم العلمي', 'dept');
     if (!/^01[0-9]{9}$/.test(d.phone)) return bad('رقم الهاتف 11 رقمًا ويبدأ بـ 01', 'phone');
     if (d.email && !/^\S+@\S+\.\S+$/.test(d.email)) return bad('البريد الإلكتروني غير صحيح', 'email');
     if (!d.services.length) return toast('اختر خدمة واحدة على الأقل', 'err');
     if (d.kind === 'graduate' && !survey) return toast('استبيان الخريجين مطلوب قبل إرسال الطلب', 'err');
     const list = read(); let id; do { id = 'SCI-' + new Date().getFullYear() + '-' + digits(6); } while (list.some(r => r.id === id));
     const now = new Date().toISOString();
-    const r = Object.assign({}, d, { id, code: digits(6), survey: d.kind === 'graduate' ? survey : null, status: 'new', reply: '', createdAt: now, updatedAt: now, createdBy: (user() || {}).username || '' });
+    const r = Object.assign({}, d, { id, code: digits(6), deptName: (window.FOSDept && d.dept ? FOSDept.nameOf(d.dept) : ''), survey: d.kind === 'graduate' ? survey : null, status: 'new', reply: '', createdAt: now, updatedAt: now, createdBy: (user() || {}).username || '' });
     list.unshift(r); write(list); draft = null; survey = null;
     try { const users = JSON.parse(localStorage.getItem('fos_v2_users') || '[]'); users.filter(u => STAFF.includes(u.role)).forEach(u => App.notifyUser(u.username, `طلب جديد ${r.id} — ${r.name}`, { title: 'طلب خدمة طلابية', type: 'info', link: 'ss-desk' })); } catch (_) {}
     root('ss-new').innerHTML = `<div class="card"><div class="card-body" style="text-align:center;padding:2rem 1rem"><div class="fw-extrabold mb-1" style="font-size:1.1rem"><i class="fas fa-circle-check" style="color:var(--success)"></i> تم إرسال الطلب</div><p class="text-muted text-sm">احتفظ برقم الطلب وكود المتابعة لعرض الحالة ورد شئون الطلاب.</p>
@@ -177,19 +180,21 @@
     const el = root('ss-desk'); if (!el) return;
     if (open) return renderOne(open);
     const q = filt.q.trim().toLowerCase();
-    const rows = read().filter(r => (!filt.status || r.status === filt.status) && (!q || [r.id, r.name, r.no, r.phone].some(v => String(v || '').toLowerCase().includes(q))));
-    el.innerHTML = `<div class="flex gap-2 mb-3 flex-wrap"><input class="form-control" style="flex:1;min-width:220px" placeholder="ابحث بالاسم أو رقم الطلب أو الهاتف" value="${esc(filt.q)}" oninput="StudentServices.setF('q',this.value)"><select class="form-control" style="width:auto" onchange="StudentServices.setF('status',this.value,true)"><option value="">كل الحالات</option>${Object.keys(STATUS).map(k => `<option value="${k}" ${filt.status === k ? 'selected' : ''}>${STATUS[k][0]}</option>`).join('')}</select></div>
+    const deptOpts = (window.FOS_SEED && FOS_SEED.departments || []).map(x => `<option value="${x.id}" ${filt.dept === x.id ? 'selected' : ''}>${x.nameAr}</option>`).join('');
+    const progOpts = (window.FOS_SEED && FOS_SEED.programs || []).map(p => `<option value="${p.id}" ${filt.program === p.id ? 'selected' : ''}>${p.nameAr}</option>`).join('');
+    const rows = read().filter(r => (!filt.status || r.status === filt.status) && (filt.dept === 'all' || (r.dept || '') === filt.dept) && (filt.program === 'all' || (r.program || '') === filt.program) && (!q || [r.id, r.name, r.no, r.phone].some(v => String(v || '').toLowerCase().includes(q))));
+    el.innerHTML = `<div class="flex gap-2 mb-3 flex-wrap"><input class="form-control" style="flex:1;min-width:220px" placeholder="ابحث بالاسم أو رقم الطلب أو الهاتف" value="${esc(filt.q)}" oninput="StudentServices.setF('q',this.value)"><select class="form-control" style="width:auto" onchange="StudentServices.setF('status',this.value,true)"><option value="">كل الحالات</option>${Object.keys(STATUS).map(k => `<option value="${k}" ${filt.status === k ? 'selected' : ''}>${STATUS[k][0]}</option>`).join('')}</select><select class="form-control" style="width:auto" onchange="StudentServices.setF('dept',this.value,true)"><option value="all">كل الأقسام</option>${deptOpts}</select><select class="form-control" style="width:auto" onchange="StudentServices.setF('program',this.value,true)"><option value="all">كل البرامج</option>${progOpts}</select></div>
       <div class="card"><div class="card-body" id="ss-desk-list">${tableHTML(rows)}</div></div>`;
   }
   function tableHTML(rows) {
     if (!rows.length) return '<div class="empty"><i class="fas fa-inbox"></i>لا توجد طلبات</div>';
-    return `<div class="table-wrap"><table class="data"><thead><tr><th>رقم الطلب</th><th>مقدم الطلب</th><th>الصفة</th><th>الخدمات</th><th>التاريخ</th><th>الحالة</th></tr></thead><tbody>${rows.map(r => `<tr style="cursor:pointer" onclick="StudentServices.openOne('${esc(r.id)}')"><td dir="ltr"><b>${esc(r.id)}</b></td><td>${esc(r.name)}</td><td>${r.kind === 'graduate' ? 'خريج' : 'طالب حالي'}</td><td>${esc(r.services.join('، '))}</td><td>${fmt(r.createdAt)}</td><td>${badge(r.status)}</td></tr>`).join('')}</tbody></table></div>`;
+    return `<div class="table-wrap"><table class="data"><thead><tr><th>رقم الطلب</th><th>مقدم الطلب</th><th>الصفة</th><th>القسم</th><th>البرنامج</th><th>الخدمات</th><th>التاريخ</th><th>الحالة</th></tr></thead><tbody>${rows.map(r => `<tr style="cursor:pointer" onclick="StudentServices.openOne('${esc(r.id)}')"><td dir="ltr"><b>${esc(r.id)}</b></td><td>${esc(r.name)}</td><td>${r.kind === 'graduate' ? 'خريج' : 'طالب حالي'}</td><td>${esc(r.deptName || '')}</td><td>${esc(r.program || '')}</td><td>${esc(r.services.join('، '))}</td><td>${fmt(r.createdAt)}</td><td>${badge(r.status)}</td></tr>`).join('')}</tbody></table></div>`;
   }
   function setF(k, v, full) {
     filt[k] = v;
     if (full) return renderDesk();
     const q = filt.q.trim().toLowerCase();
-    document.getElementById('ss-desk-list').innerHTML = tableHTML(read().filter(r => (!filt.status || r.status === filt.status) && (!q || [r.id, r.name, r.no, r.phone].some(x => String(x || '').toLowerCase().includes(q)))));
+    document.getElementById('ss-desk-list').innerHTML = tableHTML(read().filter(r => (!filt.status || r.status === filt.status) && (filt.dept === 'all' || (r.dept || '') === filt.dept) && (filt.program === 'all' || (r.program || '') === filt.program) && (!q || [r.id, r.name, r.no, r.phone].some(x => String(x || '').toLowerCase().includes(q)))));
   }
   function openOne(id) { open = id; renderDesk(); }
   function renderOne(id) {
@@ -198,7 +203,7 @@
     const kv = (a, b) => `<div><span class="text-muted">${a}:</span> <b>${esc(b || '—')}</b></div>`;
     el.innerHTML = `<button class="btn btn-sm btn-outline mb-3" onclick="StudentServices.back()"><i class="fas fa-arrow-right"></i> رجوع</button>
       <div class="card"><div class="card-header flex items-center justify-between"><div><div class="text-xs text-muted">رقم الطلب</div><div class="fw-extrabold" dir="ltr">${esc(r.id)}</div></div>${badge(r.status)}</div><div class="card-body">
-        <div class="grid-2 text-sm">${kv('الاسم', r.name)}${kv('الصفة', r.kind === 'graduate' ? 'خريج' : 'طالب حالي')}${kv('المستوى الدراسي', r.level)}${kv('الساعات المجتازة', r.hours)}${kv('البرنامج', r.program)}${kv('الرقم الجامعي / رقم الجلوس', r.no)}${kv('الهاتف', r.phone)}${kv('البريد الإلكتروني', r.email)}${kv('سنة التخرج', r.year)}${kv('كود المتابعة', r.code)}${kv('تاريخ التقديم', fmt(r.createdAt))}</div>
+        <div class="grid-2 text-sm">${kv('الاسم', r.name)}${kv('الصفة', r.kind === 'graduate' ? 'خريج' : 'طالب حالي')}${kv('المستوى الدراسي', r.level)}${kv('الساعات المجتازة', r.hours)}${kv('البرنامج', r.program)}${kv('القسم', r.deptName)}${kv('الرقم الجامعي / رقم الجلوس', r.no)}${kv('الهاتف', r.phone)}${kv('البريد الإلكتروني', r.email)}${kv('سنة التخرج', r.year)}${kv('كود المتابعة', r.code)}${kv('تاريخ التقديم', fmt(r.createdAt))}</div>
         <div class="mt-3"><div class="text-muted text-sm mb-1">الخدمات المطلوبة</div>${r.services.map(s => `<span class="badge badge-gray" style="margin:0 0 .3rem .3rem">${esc(s)}</span>`).join('')}</div>
         ${r.details ? `<div class="mt-3"><div class="text-muted text-sm mb-1">تفاصيل الطلب</div><div class="text-sm">${esc(r.details)}</div></div>` : ''}
         ${r.survey ? `<div class="mt-3"><div class="text-muted text-sm mb-1">استبيان الخريجين</div><div class="alert alert-success">تم تعبئة الاستبيان (${r.survey.answers.length} بنود)${r.survey.work ? ' — جهة العمل: ' + esc(r.survey.work) : ''}</div></div>` : ''}

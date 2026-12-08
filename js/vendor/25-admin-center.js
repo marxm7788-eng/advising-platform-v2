@@ -436,13 +436,28 @@
     const password = (document.getElementById('nu-pass') && document.getElementById('nu-pass').value) || '';
     const role = document.getElementById('nu-role') && document.getElementById('nu-role').value;
     const scope = document.getElementById('nu-scope') && document.getElementById('nu-scope').value;
-    if (!DB || !DB.createStaffAccount) return toast('طبقة Auth غير متاحة', 'err');
-    const res = await DB.createStaffAccount({
-      name: name, email: email, username: username, password: password,
-      roleCode: role, scopeType: scope || 'college'
-    });
-    if (!res.ok) return toast(res.error || 'فشل الإنشاء', 'err');
-    toast('تم إنشاء حساب الموظف');
+    if (!name || !username || !password || !role) return toast('أكمل الاسم واسم المستخدم وكلمة المرور والدور', 'err');
+    if (password.length < 4) return toast('كلمة المرور 4 أحرف على الأقل', 'err');
+    if (window.DB && DB.isOnline && DB.isOnline() && DB.createStaffAccount) {
+      const res = await DB.createStaffAccount({
+        name: name, email: email, username: username, password: password,
+        roleCode: role, scopeType: scope || 'college'
+      });
+      if (!res.ok) return toast(res.error || 'فشل الإنشاء', 'err');
+      toast('تم إنشاء حساب الموظف');
+      renderUsersMgmt();
+      return;
+    }
+    /* وضع محلي (الخادم غير متصل): إنشاء مباشر في fos_v2_users.
+       كان الزر يفشل دائماً هنا برسالة «طبقة Auth غير متاحة». */
+    let users = [];
+    try { users = JSON.parse(localStorage.getItem('fos_v2_users') || '[]'); } catch (_) {}
+    if (users.some(u => String(u.username || '').toLowerCase() === username.toLowerCase())) return toast('اسم المستخدم موجود', 'err');
+    const roleDef = (window.FOS_RBAC && FOS_RBAC.defaultRoles || []).find(r => r.id === role);
+    const perms = roleDef && roleDef.actions ? Object.keys(roleDef.actions).filter(k => roleDef.actions[k]) : [];
+    users.push({ id: 'u_' + Date.now().toString(36), username, password, name, email: email || (username + '@local'), phone: (document.getElementById('nu-phone') && document.getElementById('nu-phone').value || ''), role, roles: [{ code: role }], permissions: perms, scopeType: scope || 'college', is_active: true, createdAt: new Date().toISOString() });
+    localStorage.setItem('fos_v2_users', JSON.stringify(users));
+    toast('تم إنشاء حساب الموظف (محلي)');
     renderUsersMgmt();
   }
 
