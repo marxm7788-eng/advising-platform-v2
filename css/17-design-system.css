@@ -1670,14 +1670,25 @@ html[data-theme="dark"] .gpa-sheet-head b{color:#d4e7e8}
 @media(max-width:760px){.gpa-chooser-grid{grid-template-columns:1fr}.gpa-mode-bar{flex-wrap:wrap}.gpa-summary-strip{grid-template-columns:repeat(2,1fr)}.gpa-summary-note{grid-column:1/-1}}
 @media(max-width:520px){.gpa-summary-strip{grid-template-columns:1fr 1fr}.gpa-chooser{padding:1.2rem .9rem}}
 
-/* ===== Round 4: زر الرجوع ومسار الصفحة الحالية في الشريط العلوي ===== */
-.topbar-title-wrap { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
-.topbar-crumb { font-size: .72rem; color: var(--muted, #64748b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46vw; }
-.topbar-crumb b { color: inherit; }
-#back-btn { display: inline-flex; align-items: center; gap: .3rem; }
+/* ===== Round 5: زر الرجوع ومسار الصفحة الحالية — تصميم مدمج مع هوية المنصة ===== */
+.topbar-title-wrap { display: flex; flex-direction: column; justify-content: center; line-height: 1.2; min-width: 0; }
+.topbar-title { font-weight: 800; color: var(--navy); }
+.topbar-crumb { font-size: .74rem; color: var(--muted, #64748b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46vw; }
+.topbar-crumb span { color: #94a3b8; }
+.topbar-crumb b { color: var(--navy); font-weight: 800; }
+#back-btn { display: inline-flex; align-items: center; gap: .35rem; height: 2.1rem; padding-inline: .7rem; border-radius: 999px; border: 1px solid rgba(15,118,110,.28); background: rgba(15,118,110,.09); color: var(--teal); font-weight: 700; box-shadow: 0 1px 2px rgba(12,30,54,.06); cursor: pointer; transition: background .18s ease, color .18s ease, border-color .18s ease, box-shadow .18s ease; }
+#back-btn:hover { background: var(--teal); border-color: var(--teal); color: #fff; box-shadow: 0 4px 12px rgba(15,118,110,.28); }
+#back-btn:active { transform: scale(.97); }
+#back-btn:focus-visible { outline: 2px solid var(--teal-500); outline-offset: 2px; }
 #back-btn[hidden] { display: none !important; }
+#back-btn i { font-size: .8rem; }
 #back-btn .back-btn-label { font-size: .8rem; }
+html[data-theme="dark"] #back-btn { background: rgba(20,184,166,.14); border-color: rgba(20,184,166,.35); color: #5eead4; }
+html[data-theme="dark"] #back-btn:hover { background: var(--teal-500); border-color: var(--teal-500); color: #042f2e; }
+html[data-theme="dark"] .topbar-crumb b { color: #e2e8f0; }
+html[data-theme="dark"] .topbar-title { color: #f1f5f9; }
 @media (max-width: 640px) {
+  #back-btn { height: 1.9rem; padding-inline: .55rem; }
   #back-btn .back-btn-label { display: none; }
   .topbar-crumb { max-width: 38vw; }
 }

@@ -6,7 +6,7 @@
   'use strict';
 
   // This handover bundle is local-only; never switch to a remote data source.
-  window.FOS_MODE = window.FOS_BACKEND_URL ? 'server' : 'local';
+  window.FOS_MODE = (window.FOS_BACKEND_URL || window.SUPABASE_URL) ? 'server' : 'local';
 
   const S = window.FOS_SEED;
   const K = (k) => 'fos_v2_' + k;
@@ -171,8 +171,8 @@
     try { localStorage.removeItem(K('session')); } catch (_) {}
   }
 
-  /* ===== تسجيل الخروج التلقائي بعد عدم النشاط (30 دقيقة) ===== */
-  const IDLE_LIMIT_MS = 30 * 60 * 1000;
+  /* ===== تسجيل الخروج التلقائي بعد عدم النشاط (10 دقائق) — Round 5 ===== */
+  const IDLE_LIMIT_MS = 10 * 60 * 1000;
   const IDLE_WARN_MS = 60 * 1000;
   let idleTimer = null, idleWarnTimer = null, idleCountdown = null, idleWarnOverlay = null, lastIdleReset = 0;
   function stopIdleTimer() {
@@ -191,7 +191,7 @@
     ov.id = 'idle-warn-overlay';
     ov.className = 'logout-confirm-overlay';
     ov.setAttribute('role', 'alertdialog');
-    ov.innerHTML = '<section class="logout-confirm-dialog"><div class="logout-confirm-icon"><i class="fas fa-clock" aria-hidden="true"></i></div><h2>ستنتهي جلستك قريباً</h2><p>لم يكن هناك نشاط لمدة 29 دقيقة. سيتم تسجيل خروجك تلقائياً خلال <b id="idle-warn-count">' + left + '</b> ثانية.</p><div class="logout-confirm-actions"><button type="button" class="btn btn-primary" id="idle-stay-btn">البقاء مسجلاً</button></div></section>';
+    ov.innerHTML = '<section class="logout-confirm-dialog"><div class="logout-confirm-icon"><i class="fas fa-clock" aria-hidden="true"></i></div><h2>ستنتهي جلستك قريباً</h2><p>لم يكن هناك نشاط لمدة 9 دقائق. سيتم تسجيل خروجك تلقائياً خلال <b id="idle-warn-count">' + left + '</b> ثانية.</p><div class="logout-confirm-actions"><button type="button" class="btn btn-primary" id="idle-stay-btn">البقاء مسجلاً</button></div></section>';
     document.body.appendChild(ov);
     idleWarnOverlay = ov;
     const stay = document.getElementById('idle-stay-btn');
@@ -220,7 +220,7 @@
   function doIdleLogout() {
     if (!currentUser) return;
     stopIdleTimer();
-    toast('تم تسجيل الخروج تلقائياً بعد 30 دقيقة من عدم النشاط', 'err');
+    toast('تم تسجيل الخروج تلقائياً بعد 10 دقائق من عدم النشاط', 'err');
     confirmLogout();
   }
 
@@ -1152,9 +1152,18 @@
         : `<div class="alert alert-warn"><i class="fas fa-info-circle"></i> لم يُسند مرشد أكاديمي بعد. تواصل مع منسق القسم.</div>`;
     }
 
-    // v2: أُزيلت الإجراءات السريعة من لوحة الطالب — القايمة الجانبية (3 أقسام) هي طريق التنقّل الوحيد.
+    // Round 5: روابط سريعة في الصفحة الرئيسية للطالب — طلباتي، المتابعة، حاسبة المعدل، الخطط الدراسية.
     const actions = document.getElementById('sd-actions');
-    if (actions) { actions.innerHTML = ''; actions.hidden = true; }
+    if (actions) {
+      const tiles = [
+        { id: 'requests-all', icon: 'fa-list-check', label: 'طلباتي' },
+        { id: 'ss-track', icon: 'fa-magnifying-glass', label: 'متابعة طلب' },
+        { id: 'gpa-calc', icon: 'fa-calculator', label: 'حاسبة المعدل' },
+        { id: 'study-plan', icon: 'fa-sitemap', label: 'الخطط الدراسية' }
+      ].filter(t => canPage(t.id));
+      actions.hidden = !tiles.length;
+      actions.innerHTML = tiles.map(t => `<div class="qa-tile" onclick="App.navigate('${t.id}')"><span class="qa-icon"><i class="fas ${t.icon}"></i></span><span>${t.label}</span><i class="fas fa-arrow-left qa-arrow"></i></div>`).join('');
+    }
   }
 
   async function renderRoleHome(u) {
@@ -2882,7 +2891,7 @@ ${coverPage}${pages}
     const hero = `<section class="gpa-hero"><div class="gpa-hero-icon"><i class="fas fa-calculator"></i></div><div><span class="gpa-kicker">أداة أكاديمية ذكية</span><h1>حاسبة المعدل</h1><p>اختر طريقة الإدخال: يدوياً مقرراً مقرر، أو برفع بيان الدرجات (Excel).</p></div><div class="gpa-result-orb"><strong>${result.gpa.toFixed(3)}</strong><span>المعدل المتوقع</span></div></section>`;
     const selectionCard = `<section class="gpa-selection-card"><div class="gpa-step"><span>1</span><div><b>حدد مسارك الدراسي</b><small>يُستخدم الاختيار لتصفية المقررات المناسبة لك</small></div></div><div class="gpa-select-grid"><label>الشعبة<select class="form-control" id="gpa-section-select" onchange="App.gpaSelectSection(this.value)"><option value="">— اختر الشعبة —</option>${GPA_SECTIONS.map(s => `<option value="${s.id}" ${_gpaState.section === s.id ? 'selected' : ''}>${s.label}</option>`).join('')}</select></label><label>البرنامج<select class="form-control" id="gpa-program-select" ${_gpaState.section ? '' : 'disabled'} onchange="App.gpaSelectProgram(this.value)"><option value="">${_gpaState.section === 'special' ? '— اختر البرنامج الخاص —' : 'لم أشعب على برنامج بعد'}</option>${programs.map(p => `<option value="${gpaEsc(p.id)}" ${_gpaState.program === p.id ? 'selected' : ''}>${gpaEsc(p.name)}</option>`).join('')}</select></label></div>${_gpaState.section && !_gpaState.program ? `<div class="gpa-info-note"><i class="fas fa-circle-info"></i><span>سيتم عرض مقررات المستوى الأول من ${gpaEsc(GPA_SECTIONS.find(s => s.id === _gpaState.section)?.label)} فقط لأنك لم تتشعب على برنامج بعد.</span></div>` : ''}</section>`;
     const summaryStrip = `<section class="gpa-summary-strip"><div><span>الأعوام المضافة</span><strong>${_gpaState.terms.length}</strong></div><div><span>المقررات المحتسبة</span><strong>${gpaCurrentGrades().length}</strong></div><div><span>ساعات محسوبة في المعدل</span><strong>${result.hours}</strong></div><div><span>الساعات المجتازة</span><strong>${result.earnedHours}</strong></div><div class="gpa-summary-note"><i class="fas fa-lightbulb"></i><span>يمكن تسجيل مقرر من الفصل الأول في أي عام أو فصل تسجيل آخر</span></div></section>`;
-    const termsSection = `<section class="gpa-terms-section"><div class="gpa-section-heading"><div><span class="gpa-kicker">2 · السجل الدراسي</span><h2>الأعوام الجامعية والمقررات</h2><p>${_gpaState.section ? 'أضف العام الجامعي الذي سُجلت فيه المقررات، ثم أضف كل مقرر بمستواه وفصله الأصلي.' : 'ابدأ باختيار الشعبة حتى تظهر لك أدوات إضافة الأعوام.'}</p></div><button type="button" class="btn btn-primary" ${canAddTerm ? '' : 'disabled'} onclick="App.gpaAddTerm()"><i class="fas fa-plus"></i> إضافة عام جامعي</button></div><div id="gpa-terms-list">${_gpaState.terms.length ? _gpaState.terms.map(gpaTermHtml).join('') : `<div class="gpa-empty"><i class="fas fa-calendar-days"></i><b>لا توجد أعوام مضافة بعد</b><span>${canAddTerm ? 'اضغط «إضافة عام جامعي» لبدء إدخال مقرراتك.' : 'اختر الشعبة والبرنامج أولًا.'}</span></div>`}</div></section>`;
+    const termsSection = `<section class="gpa-terms-section"><div class="gpa-section-heading"><div><span class="gpa-kicker">2 · المقررات والدرجات</span><h2>الأعوام الجامعية والمقررات</h2><p>${_gpaState.section ? 'أضف العام الجامعي الذي سُجلت فيه المقررات، ثم أضف كل مقرر بمستواه وفصله الأصلي.' : 'ابدأ باختيار الشعبة حتى تظهر لك أدوات إضافة الأعوام.'}</p></div><button type="button" class="btn btn-primary" ${canAddTerm ? '' : 'disabled'} onclick="App.gpaAddTerm()"><i class="fas fa-plus"></i> إضافة عام جامعي</button></div><div id="gpa-terms-list">${_gpaState.terms.length ? _gpaState.terms.map(gpaTermHtml).join('') : `<div class="gpa-empty"><i class="fas fa-calendar-days"></i><b>لا توجد أعوام مضافة بعد</b><span>${canAddTerm ? 'اضغط «إضافة عام جامعي» لبدء إدخال مقرراتك.' : 'اختر الشعبة والبرنامج أولًا.'}</span></div>`}</div></section>`;
     const scaleCard = `<section class="gpa-scale-card"><div><span class="gpa-kicker">مرجع سريع</span><h2>سلم التقديرات</h2><p class="gpa-scale-rules">المقرران UR001 وUR002 ساعات اجتياز فقط ولا يدخلان في المعدل · التقدير F أو «رل» يدخل المعدل بصفر نقاط × ساعات المقرر ويُحتسب ضمن الساعات المسجلة</p></div><div class="gpa-scale-pills">${S.gradeScale.map(g => `<span><b>${g.letter}</b><small>${g.points.toFixed(3)} نقطة</small></span>`).join('')}</div></section>`;
     let body;
     if (!_gpaMode) {
@@ -5114,8 +5123,8 @@ ${coverPage}${pages}
 
   // ===== Init =====
   if (window.DB) {
-    const ok = DB.init();
-    console.log(ok ? 'Supabase متصل' : 'وضع محلي/غير متصل');
+    /* Round 5: DB.init() قد يكون غير متزامن (تحميل Supabase SDK عند تفعيله). */
+    try { Promise.resolve(DB.init()).then(ok => console.log(ok ? 'Supabase متصل' : 'وضع محلي/غير متصل')).catch(() => console.log('وضع محلي/غير متصل')); } catch (_) { console.log('وضع محلي/غير متصل'); }
   }
   initDB();
   if (window.FOS_MODE === 'local') ensureLocalDemoUsers();

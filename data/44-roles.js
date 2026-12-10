@@ -58,7 +58,7 @@ window.FOS_RBAC = {
       nameAr: 'طالب',
       system: true,
       color: '#0d9488',
-      pages: ['student-dashboard','student-profile','study-plan','talent-program','forms-list','my-requests','requests-all','services','student-voice','conversations','notifications'],
+      pages: ['student-dashboard','student-profile','study-plan','gpa-calc','talent-program','forms-list','my-requests','requests-all','services','student-voice','conversations','notifications'],
       actions: {
         'forms.submit': true, 'requests.view': true,
         'students.view': false, 'students.edit': false, 'students.create': false,

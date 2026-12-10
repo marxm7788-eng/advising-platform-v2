@@ -7,25 +7,52 @@
 
   let client = null;
   let online = false;
-  const LOCAL_ONLY_BUNDLE = true;
+  let readyPromise = null;
+
+  /* Round 5: الوضع السحابي يُفعَّل من runtime-config.js (SUPABASE_URL + SUPABASE_ANON_KEY).
+     بدون القيمتين يبقى الوضع المحلي كما كان. لا تُكتب هنا أي مفاتيح حقيقية. */
+  function loadSdk() {
+    if (window.supabase && window.supabase.createClient) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const sc = document.createElement('script');
+      sc.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
+      sc.async = true;
+      sc.onload = () => resolve(!!(window.supabase && window.supabase.createClient));
+      sc.onerror = () => resolve(false);
+      document.head.appendChild(sc);
+    });
+  }
 
   function init() {
-    if (LOCAL_ONLY_BUNDLE || window.FOS_MODE === 'local') {
-      client = null;
-      online = false;
-      return false;
+    /* مسار سيرفر الكلية (REST) يملك window.DB من 27-backend-db.js — لا نتدخل. */
+    if (window.FOS_BACKEND_URL) { client = null; online = false; return Promise.resolve(false); }
+    if (!window.SUPABASE_URL || !window.SUPABASE_ANON_KEY) {
+      console.info('Supabase غير مهيأ — الوضع المحلي');
+      client = null; online = false;
+      return Promise.resolve(false);
     }
-    if (!window.supabase || !window.SUPABASE_URL || !window.SUPABASE_ANON_KEY) {
-      console.warn('Supabase SDK أو الإعدادات غير متوفرة — الوضع المحلي');
-      return false;
-    }
-    if (window.FOS_MODE === 'local') {
-      console.info('FOS_MODE=local — التشغيل محلي بدون Supabase');
-      return false;
-    }
-    client = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
-    online = true;
-    return true;
+    if (readyPromise) return readyPromise;
+    readyPromise = loadSdk().then(ok => {
+      if (!ok) { console.warn('تعذر تحميل مكتبة Supabase — الوضع المحلي'); client = null; online = false; return false; }
+      try {
+        client = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
+        online = true;
+        return true;
+      } catch (e) { console.warn('Supabase init failed', e); client = null; online = false; return false; }
+    });
+    return readyPromise;
+  }
+
+  /* كلمات المرور: تشفير PBKDF2 من Round 4 عند توفره (الصيغة pbkdf2-sha256$...).
+     ملاحظة: هذا تحسين مؤقت لمسار Supabase التجريبي؛ المصادقة الصحيحة هي
+     Supabase Auth (الخطوة التالية بعد إنشاء المشروع) وستحل محل هذا المسار. */
+  async function hashPw(pw) {
+    try { if (window.FOSAuth && FOSAuth.hashPassword) { const h = await FOSAuth.hashPassword(pw); if (h) return h; } } catch (_) {}
+    return String(pw);
+  }
+  async function checkPw(pw, stored) {
+    try { if (window.FOSAuth && FOSAuth.verifyPassword) return await FOSAuth.verifyPassword(pw, stored); } catch (_) {}
+    return String(stored) === String(pw);
   }
 
   async function login(username, password) {
@@ -34,11 +61,12 @@
       .from('profiles')
       .select('*')
       .or(`username.eq.${username},student_code.eq.${username}`)
-      .eq('password_hash', password)
       .eq('is_active', true)
       .maybeSingle();
     if (error) { console.error(error); return null; }
     if (!data) return null;
+    /* كلمة المرور لا تُرجع أبداً إلى الواجهة — mapProfile لا يشملها أصلاً. */
+    if (!(await checkPw(password, data.password_hash))) return null;
     return mapProfile(data);
   }
 
@@ -46,7 +74,7 @@
     if (!online) return { ok: false, error: 'offline' };
     const row = {
       username: payload.code,
-      password_hash: payload.password,
+      password_hash: await hashPw(payload.password),
       full_name: payload.name,
       role: 'student',
       student_code: payload.code,
@@ -89,13 +117,12 @@
     try {
       const { data, error } = await client
         .from('profiles')
-        .select('id')
+        .select('password_hash')
         .or(`username.eq.${username},student_code.eq.${username}`)
-        .eq('password_hash', password)
         .eq('is_active', true)
         .maybeSingle();
-      if (error) return false;
-      return !!data;
+      if (error || !data) return false;
+      return await checkPw(password, data.password_hash);
     } catch (e) {
       return false;
     }
@@ -105,7 +132,7 @@
     if (!online) return { ok: false, error: 'offline' };
     const row = {
       username: payload.username,
-      password_hash: payload.password,
+      password_hash: await hashPw(payload.password),
       full_name: payload.name,
       role: payload.role || 'student',
       student_code: payload.code || (payload.role === 'student' ? payload.username : null),
@@ -146,6 +173,8 @@
       studentCode: r.student_code,
       level: r.level,
       program: r.program,
+      dept: r.dept_id || null,
+      deptName: r.dept_name || null,
       year: r.academic_year,
       semester: r.semester,
       courses: r.courses || [],
@@ -190,6 +219,8 @@
       student_code: req.studentCode,
       level: req.level,
       program: req.program,
+      dept_id: req.dept || null,
+      dept_name: req.deptName || null,
       academic_year: req.year,
       semester: req.semester,
       courses: req.courses || [],
@@ -242,6 +273,56 @@
         note: historyEntry.note || ''
       });
     }
+    return { ok: true };
+  }
+
+
+  /* ===== طلبات شؤون الطلاب والخريجين (جدول service_requests) =====
+     ملاحظة: واجهة شؤون الطلاب (63-student-services.js) ما زالت محلية فقط؛
+     هذه الدوال جاهزة لربطها بعد تفعيل المشروع التجريبي. */
+  function mapServiceRequest(r) {
+    return {
+      id: r.id, code: r.code, kind: r.kind, level: r.level, hours: r.hours,
+      name: r.name, program: r.program, dept: r.dept, deptName: r.dept_name,
+      no: r.no, phone: r.phone, email: r.email, year: r.year,
+      services: r.services || [], details: r.details || '',
+      status: r.status, reply: r.reply || '',
+      createdAt: r.created_at, updatedAt: r.updated_at || r.created_at,
+      createdBy: r.created_by || ''
+    };
+  }
+  async function listServiceRequests(filters = {}) {
+    if (!online) return [];
+    let q = client.from('service_requests').select('*').order('created_at', { ascending: false });
+    if (filters.status) q = q.eq('status', filters.status);
+    if (filters.dept) q = q.eq('dept', filters.dept);
+    if (filters.createdBy) q = q.eq('created_by', filters.createdBy);
+    const { data, error } = await q;
+    if (error) { console.error(error); return []; }
+    return (data || []).map(mapServiceRequest);
+  }
+  async function createServiceRequest(r) {
+    if (!online) return { ok: false };
+    const row = {
+      id: r.id, code: r.code, kind: r.kind, level: r.level, hours: r.hours,
+      name: r.name, program: r.program, dept: r.dept || null, dept_name: r.deptName || null,
+      no: r.no || null, phone: r.phone || null, email: r.email || null, year: r.year || null,
+      services: r.services || [], details: r.details || '',
+      status: r.status || 'new', reply: r.reply || '',
+      created_by: r.createdBy || null
+    };
+    const { error } = await client.from('service_requests').insert(row);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  }
+  async function updateServiceRequest(id, patch) {
+    if (!online) return { ok: false };
+    const row = {};
+    if (patch.status !== undefined) row.status = patch.status;
+    if (patch.reply !== undefined) row.reply = patch.reply;
+    row.updated_at = new Date().toISOString();
+    const { error } = await client.from('service_requests').update(row).eq('id', id);
+    if (error) return { ok: false, error: error.message };
     return { ok: true };
   }
 
@@ -380,7 +461,7 @@
 
   async function changePassword(username, newPass) {
     if (!online) return { ok: false };
-    const { error } = await client.from('profiles').update({ password_hash: newPass }).eq('username', username);
+    const { error } = await client.from('profiles').update({ password_hash: await hashPw(newPass) }).eq('username', username);
     return { ok: !error, error: error?.message };
   }
 
@@ -388,6 +469,7 @@
     init, isOnline: () => online,
     login, registerStudent, loadGrades, verifyPassword, createUser,
     listApplications, loadHistory, createApplication, updateApplication,
+    listServiceRequests, createServiceRequest, updateServiceRequest,
     getPeriods, setPeriod, getAssignments, setAssignment, updateStudentAcademic, updateStudentImport,
     listStudents, listUsers,
     pushNotification, listNotifications, markNotificationsRead,

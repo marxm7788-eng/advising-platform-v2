@@ -401,12 +401,14 @@
   function navCatalog() {
     const r = role(), admin = r === 'admin', dean = r === 'dean', list = [];
     if (r === 'student') {
+      /* Round 5: حاسبة المعدل والخطط الدراسية في القسم الرئيسي مباشرة —
+         لا تُخفى داخل «ملفي الأكاديمي». بياناتي تظل متاحة من زر القايمة السفلي. */
       return [
         { section: 'الرئيسية' },
         { id: 'student-dashboard', icon: 'fa-house', label: 'الرئيسية' },
-        { section: 'دراستي' },
         { hub: 'requests', icon: 'fa-file-lines', label: 'طلباتي وخدماتي' },
-        { hub: 'academic', icon: 'fa-graduation-cap', label: 'ملفي الأكاديمي' },
+        { id: 'gpa-calc', icon: 'fa-calculator', label: 'حاسبة المعدل' },
+        { id: 'study-plan', icon: 'fa-sitemap', label: 'الخطط الدراسية' },
         { hub: 'support', icon: 'fa-headset', label: 'الخدمات والتواصل' }
       ];
     }

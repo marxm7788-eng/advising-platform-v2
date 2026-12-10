@@ -79,9 +79,12 @@
   display: flex; align-items: center; justify-content: center;
   gap: 1rem; padding: .75rem 1.5rem;
 }
-/* Round 4: زر تثبيت التطبيق في صفحة الدخول على الطرف الأيسر من الصفحة
-   (في اتجاه RTL الهامش inline-start:auto يدفع الزر إلى اليسار). */
-#pwa-install-btn { margin-inline-start: auto; }
+/* Round 5: أزرار رأس صفحة الدخول في مجموعة واحدة في صف واحد —
+   زر التثبيت في الطرف الأيسر من نفس صف الأزرار (بجانب زر الوضع الداكن)،
+   وليس معزولاً في طرف الصفحة ولا في سطر منفصل. في RTL يظهر الزر
+   التالي في الترتيب (التثبيت) على يسار سابقه، فتكتمل المجموعة معاً. */
+.lp-header-actions { display: flex; align-items: center; gap: .5rem; flex-shrink: 0; }
+#pwa-install-btn { margin-inline-start: 0; }
 .brand-lockup {
   display: flex; align-items: center; gap: .55rem; color: #fff;
 }

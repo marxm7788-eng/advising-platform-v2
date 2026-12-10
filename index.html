@@ -69,12 +69,14 @@
               <div class="t2">Sohag University</div>
             </div>
           </div>
-          <button type="button" class="theme-toggle-btn landing-theme-toggle" id="theme-toggle" aria-label="تفعيل الوضع الداكن" aria-pressed="false" title="تفعيل الوضع الداكن">
-            <i class="fas fa-moon" aria-hidden="true"></i><span class="sr-only" id="theme-toggle-label">تفعيل الوضع الداكن</span>
-          </button>
-          <button type="button" class="theme-toggle-btn" id="pwa-install-btn" hidden aria-label="تثبيت التطبيق" title="تثبيت التطبيق" onclick="App.installApp()">
-            <i class="fas fa-download" aria-hidden="true"></i><span class="sr-only">تثبيت التطبيق</span>
-          </button>
+          <div class="lp-header-actions">
+            <button type="button" class="theme-toggle-btn landing-theme-toggle" id="theme-toggle" aria-label="تفعيل الوضع الداكن" aria-pressed="false" title="تفعيل الوضع الداكن">
+              <i class="fas fa-moon" aria-hidden="true"></i><span class="sr-only" id="theme-toggle-label">تفعيل الوضع الداكن</span>
+            </button>
+            <button type="button" class="theme-toggle-btn" id="pwa-install-btn" hidden aria-label="تثبيت التطبيق" title="تثبيت التطبيق" onclick="App.installApp()">
+              <i class="fas fa-download" aria-hidden="true"></i><span class="sr-only">تثبيت التطبيق</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -606,18 +608,19 @@
   </div>
 
   <!-- Local handover bootstrap: this bundle must not attempt a database connection. -->
-  <script src="runtime-config.js"></script>
+  <script src="runtime-config.js?v=20261210r5"></script>
   <script>
-    window.FOS_MODE = window.FOS_BACKEND_URL ? 'server' : 'local';
-    window.SUPABASE_URL = '';
-    window.SUPABASE_ANON_KEY = '';
+    /* Round 5: لا تمسح قيم Supabase القادمة من runtime-config.js — القيم الفارغة تعني الوضع المحلي. */
+    window.FOS_MODE = (window.FOS_BACKEND_URL || window.SUPABASE_URL) ? 'server' : 'local';
+    window.SUPABASE_URL = window.SUPABASE_URL || '';
+    window.SUPABASE_ANON_KEY = window.SUPABASE_ANON_KEY || '';
     window.FOS_SHOW_ENVIRONMENT_STATUS = false;
   </script>
-  <script src="js/vendor/37-supabase-config.js"></script>
-  <script src="js/vendor/28-db.js"></script>
+  <script src="js/vendor/37-supabase-config.js?v=20261210r5"></script>
+  <script src="js/vendor/28-db.js?v=20261210r5"></script>
   <script src="js/vendor/27-backend-db.js"></script>
   <script src="data/45-seed.js?v=20261210r4"></script>
-  <script src="data/44-roles.js"></script>
+  <script src="data/44-roles.js?v=20261210r5"></script>
   <script src="data/47-study-plans.js"></script>
   <script src="js/vendor/53-xlsx.full.min.js"></script>
   <script src="js/vendor/59-student-data-center.js"></script>
@@ -626,7 +629,7 @@
   <script src="js/vendor/39-talent-program.js"></script>
   <script src="js/vendor/58-faculty-management.js?v=20261210r4"></script>
   <script src="js/vendor/33-portal-shell.js"></script>
-  <script src="js/vendor/26-app.js?v=20261210r4"></script>
+  <script src="js/vendor/26-app.js?v=20261210r5"></script>
   <script src="js/vendor/38-support-messaging.js"></script>
   <script src="js/vendor/36-student-voice.js"></script>
   <script src="js/vendor/35-student-voice-direct.js"></script>
@@ -634,7 +637,7 @@
   <script src="js/vendor/63-student-services.js?v=3"></script>
   <script src="js/vendor/64-advising-ext.js?v=1"></script>
   <script src="js/vendor/65-advising-ext2.js?v=4"></script>
-  <script src="js/vendor/66-hub-ia.js?v=2"></script>
+  <script src="js/vendor/66-hub-ia.js?v=3"></script>
   <script src="js/vendor/41-ui-enhancements.js"></script>
   <script>
     if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('./sw.js').catch(function () {}); }); }
