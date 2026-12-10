@@ -131,7 +131,8 @@
   function advisingResult(r) {
     const st = (window.App && App.statusInfo) ? App.statusInfo(r) : { label: 'قيد المعالجة', cls: 'badge-blue' };
     const hist = (r.history || []).map(h => `<div class="text-sm" style="border-right:3px solid var(--blue);padding:.4rem .7rem;margin-bottom:.4rem"><b>${esc(h.by || '')}</b> — ${esc({ submit: 'تقديم', approve: 'اعتماد', reject: 'رفض', execute: 'تنفيذ' }[h.action] || h.action || '')}<div class="text-xs text-muted">${h.at ? fmt(h.at) : ''}${h.note ? ' — ' + esc(h.note) : ''}</div></div>`).join('');
-    return `<div class="card mt-3"><div class="card-header flex items-center justify-between"><div><div class="text-xs text-muted">طلب إرشاد أكاديمي</div><div class="fw-extrabold" dir="ltr">${esc(r.id)}</div></div><span class="badge b-advising">إرشاد أكاديمي</span> <span class="badge ${st.cls}">${esc(st.label)}</span></div><div class="card-body">
+    const isPeer = r.type === 'peer';
+    return `<div class="card mt-3"><div class="card-header flex items-center justify-between"><div><div class="text-xs text-muted">${isPeer ? 'طلب إرشاد أقران' : 'طلب إرشاد أكاديمي'}</div><div class="fw-extrabold" dir="ltr">${esc(r.id)}</div></div><span class="badge ${isPeer ? 'b-peer' : 'b-advising'}">${isPeer ? 'إرشاد أقران' : 'إرشاد أكاديمي'}</span> <span class="badge ${st.cls}">${esc(st.label)}</span></div><div class="card-body">
       <div class="grid-2 text-sm"><div><span class="text-muted">الطلب:</span> <b>${esc(r.formTitle || 'طلب إرشاد أكاديمي')}</b></div><div><span class="text-muted">الطالب:</span> <b>${esc(r.studentName || '')}</b></div><div><span class="text-muted">تاريخ التقديم:</span> <b>${r.createdAt ? fmt(r.createdAt) : '—'}</b></div><div><span class="text-muted">آخر تحديث:</span> <b>${r.updatedAt ? fmt(r.updatedAt) : '—'}</b></div></div>
       ${hist ? `<div class="mt-3"><div class="text-muted text-sm mb-1">سجل القرارات</div>${hist}</div>` : ''}
       <div class="mt-3"><button class="btn btn-outline btn-sm" onclick="App.viewRequest('${esc(r.id)}','ss-track')">فتح تفاصيل الطلب</button></div></div></div>`;
@@ -139,7 +140,7 @@
   function renderTrack(id, code) {
     const el = root('ss-track'); if (!el) return;
     el.innerHTML = `<div class="card"><div class="card-header"><div class="fw-extrabold">متابعة حالة الطلب</div></div><div class="card-body">
-      <p class="text-sm text-muted">متابعة موحدة: أدخل رقم طلب إرشاد أكاديمي (REQ-…) أو رقم طلب شؤون طلاب (SCI-…).</p>
+      <p class="text-sm text-muted">متابعة موحدة: أدخل رقم طلب إرشاد أكاديمي أو إرشاد أقران (REQ-…) أو رقم طلب شؤون طلاب (SCI-…).</p>
       <form onsubmit="StudentServices.lookup(event)" class="grid-2" style="align-items:end">
         ${field('رقم الطلب', true, `<input class="form-control" id="ss-t-id" dir="ltr" style="text-align:right" placeholder="REQ-… أو SCI-2026-XXXXXX" value="${esc(id || '')}">`)}
         ${field('كود المتابعة', false, `<input class="form-control" id="ss-t-code" dir="ltr" style="text-align:right" inputmode="numeric" placeholder="6 أرقام" value="${esc(code || '')}">`, 'مطلوب لطلبات شؤون الطلاب فقط — طلبات الإرشاد تُتابَع برقم الطلب فقط.')}

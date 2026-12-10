@@ -107,10 +107,121 @@
     delete u.password_hash;
     return u;
   }
+  /* ===== تشفير كلمات المرور محلياً (PBKDF2-SHA256) ===== */
+  /* كلمات المرور لا تُحفظ أبداً كنص صريح في الوضع المحلي: تُحفظ بصيغة
+     pbkdf2-sha256$iterations$salt$hash. كلمات المرور القديمة (نص صريح)
+     تُرحَّل تلقائياً إلى التشفير عند أول تسجيل دخول ناجح بها. */
+  function b64encodeBytes(bytes) { let s = ''; for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s); }
+  function b64decodeBytes(str) { const s = atob(str); const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
+  async function hashPassword(pw) {
+    try {
+      if (!window.crypto || !crypto.subtle || !crypto.getRandomValues) return null;
+      const salt = new Uint8Array(16); crypto.getRandomValues(salt);
+      const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(pw)), 'PBKDF2', false, ['deriveBits']);
+      const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, key, 256);
+      return 'pbkdf2-sha256$100000$' + b64encodeBytes(salt) + '$' + b64encodeBytes(new Uint8Array(bits));
+    } catch (_) { return null; }
+  }
+  async function verifyPassword(pw, stored) {
+    if (!stored) return false;
+    if (typeof stored === 'string' && stored.indexOf('pbkdf2-sha256$') === 0) {
+      try {
+        const parts = stored.split('$');
+        const iterations = parseInt(parts[1], 10) || 100000;
+        const salt = b64decodeBytes(parts[2]);
+        const want = b64decodeBytes(parts[3]);
+        const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(pw)), 'PBKDF2', false, ['deriveBits']);
+        const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, key, 256));
+        if (bits.length !== want.length) return false;
+        let diff = 0; for (let i = 0; i < bits.length; i++) diff |= bits[i] ^ want[i];
+        return diff === 0;
+      } catch (_) { return false; }
+    }
+    return String(stored) === String(pw);
+  }
+  async function setUserPassword(user, pw) {
+    const h = await hashPassword(pw);
+    if (h) { user.password_hash = h; delete user.password; }
+    else { user.password = String(pw); }
+  }
+  async function migrateLegacyPassword(user) {
+    if (user && user.password != null && !user.password_hash) {
+      const h = await hashPassword(String(user.password));
+      if (h) { user.password_hash = h; delete user.password; return true; }
+    }
+    return false;
+  }
+  window.FOSAuth = { hashPassword, verifyPassword, setUserPassword };
+
+  /* ===== الجلسة غير دائمة: تُحفظ في sessionStorage فقط ===== */
+  /* إغلاق التبويب أو المتصفح يمسح الجلسة، والعودة للموقع تتطلب تسجيل
+     دخول جديد. إعادة تحميل الصفحة في نفس التبويب لا تُسجّل الخروج. */
+  const SESSION_KEY = 'fos_v2_session';
   function saveSession(user) {
     const safe = stripSecrets(user);
-    save('session', safe);
+    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(safe)); } catch (_) {}
+    try { localStorage.removeItem(K('session')); } catch (_) {}
     return safe;
+  }
+  function loadSession() {
+    try { const v = sessionStorage.getItem(SESSION_KEY); return v ? JSON.parse(v) : null; } catch (_) { return null; }
+  }
+  function clearSession() {
+    try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {}
+    try { localStorage.removeItem(K('session')); } catch (_) {}
+  }
+
+  /* ===== تسجيل الخروج التلقائي بعد عدم النشاط (30 دقيقة) ===== */
+  const IDLE_LIMIT_MS = 30 * 60 * 1000;
+  const IDLE_WARN_MS = 60 * 1000;
+  let idleTimer = null, idleWarnTimer = null, idleCountdown = null, idleWarnOverlay = null, lastIdleReset = 0;
+  function stopIdleTimer() {
+    if (idleTimer) { window.clearTimeout(idleTimer); idleTimer = null; }
+    if (idleWarnTimer) { window.clearTimeout(idleWarnTimer); idleWarnTimer = null; }
+    hideIdleWarning();
+  }
+  function hideIdleWarning() {
+    if (idleCountdown) { window.clearInterval(idleCountdown); idleCountdown = null; }
+    if (idleWarnOverlay) { idleWarnOverlay.remove(); idleWarnOverlay = null; }
+  }
+  function showIdleWarning() {
+    hideIdleWarning();
+    let left = Math.round(IDLE_WARN_MS / 1000);
+    const ov = document.createElement('div');
+    ov.id = 'idle-warn-overlay';
+    ov.className = 'logout-confirm-overlay';
+    ov.setAttribute('role', 'alertdialog');
+    ov.innerHTML = '<section class="logout-confirm-dialog"><div class="logout-confirm-icon"><i class="fas fa-clock" aria-hidden="true"></i></div><h2>ستنتهي جلستك قريباً</h2><p>لم يكن هناك نشاط لمدة 29 دقيقة. سيتم تسجيل خروجك تلقائياً خلال <b id="idle-warn-count">' + left + '</b> ثانية.</p><div class="logout-confirm-actions"><button type="button" class="btn btn-primary" id="idle-stay-btn">البقاء مسجلاً</button></div></section>';
+    document.body.appendChild(ov);
+    idleWarnOverlay = ov;
+    const stay = document.getElementById('idle-stay-btn');
+    if (stay) stay.addEventListener('click', () => { hideIdleWarning(); resetIdleTimer(); toast('تم تمديد الجلسة'); });
+    idleCountdown = window.setInterval(() => {
+      left -= 1;
+      const el = document.getElementById('idle-warn-count');
+      if (el) el.textContent = String(Math.max(left, 0));
+      if (left <= 0) { hideIdleWarning(); doIdleLogout(); }
+    }, 1000);
+  }
+  function armIdleTimer() {
+    stopIdleTimer();
+    if (!currentUser) return;
+    idleWarnTimer = window.setTimeout(showIdleWarning, IDLE_LIMIT_MS - IDLE_WARN_MS);
+    idleTimer = window.setTimeout(doIdleLogout, IDLE_LIMIT_MS);
+  }
+  function resetIdleTimer() { if (currentUser) armIdleTimer(); }
+  function onUserActivity() {
+    if (!currentUser) return;
+    const now = Date.now();
+    if (now - lastIdleReset < 30000) return;
+    lastIdleReset = now;
+    resetIdleTimer();
+  }
+  function doIdleLogout() {
+    if (!currentUser) return;
+    stopIdleTimer();
+    toast('تم تسجيل الخروج تلقائياً بعد 30 دقيقة من عدم النشاط', 'err');
+    confirmLogout();
   }
 
   /* ===== RBAC Engine ===== */
@@ -240,7 +351,9 @@
       const before = users.length;
       users = users.filter(u => !retiredDemoNames.has(String(u.username || '').toLowerCase()) && !retiredDemoNames.has(String(u.code || '').toLowerCase()));
       users = users.filter(u => !(String(u.username || '').toLowerCase() === 'admin' && !u.v2Setup));
-      if (users.length !== before) save('users', users);
+      let stripped = false;
+      users.forEach(u => { if (u && u.isDemo && u.password != null) { delete u.password; stripped = true; } });
+      if (stripped || users.length !== before) save('users', users);
     } catch (e) {
       console.error('ensureLocalDemoUsers', e);
     }
@@ -252,7 +365,7 @@
   function hasLocalAdmin() {
     try {
       const users = load('users', []);
-      return Array.isArray(users) && users.some(u => u && u.role === 'admin' && String(u.username || '').toLowerCase() === 'admin' && u.password);
+      return Array.isArray(users) && users.some(u => u && u.role === 'admin' && String(u.username || '').toLowerCase() === 'admin' && (u.password || u.password_hash));
     } catch (e) { return false; }
   }
 
@@ -283,7 +396,9 @@
     if (p1 !== p2) return toast('كلمتا المرور غير متطابقتين', 'err');
     if (hasLocalAdmin()) { updateAdminSetupUI(); return toast('حساب مدير النظام موجود بالفعل', 'err'); }
     const users = load('users', []);
-    users.unshift({ id: 'u_admin', username: 'admin', password: p1, name: 'مدير النظام', email: 'admin@local', role: 'admin', roles: [{ code: 'admin' }], permissions: ['*'], is_active: true, is_student: false, v2Setup: true, createdAt: new Date().toISOString() });
+    const adminUser = { id: 'u_admin', username: 'admin', name: 'مدير النظام', email: 'admin@local', role: 'admin', roles: [{ code: 'admin' }], permissions: ['*'], is_active: true, is_student: false, v2Setup: true, createdAt: new Date().toISOString() };
+    await setUserPassword(adminUser, p1);
+    users.unshift(adminUser);
     save('users', users);
     document.getElementById('setup-pass').value = '';
     document.getElementById('setup-pass-confirm').value = '';
@@ -474,8 +589,17 @@
         ensureLocalDemoUsers();
         const users = load('users', []);
         user = users.find(function (x) {
-          return String(x.username || '').toLowerCase() === u.toLowerCase() && String(x.password) === String(p) && x.is_active !== false;
+          return String(x.username || '').toLowerCase() === u.toLowerCase() && x.is_active !== false;
         }) || null;
+        if (user) {
+          let ok = false;
+          if (user.password_hash) ok = await verifyPassword(p, user.password_hash);
+          else if (user.password != null) {
+            ok = String(user.password) === String(p);
+            if (ok && await migrateLegacyPassword(user)) save('users', users);
+          }
+          if (!ok) user = null;
+        }
       } else {
         if (!(window.DB && DB.isOnline && DB.isOnline())) {
           toast('تعذر الاتصال بخدمة تسجيل الدخول. لم يتم استخدام حساب محلي بديل.', 'err');
@@ -560,11 +684,12 @@
     const users = load('users', []);
     if (users.some(x => x.code === code || x.username === code)) return toast('كود الطالب مسجل مسبقاً', 'err');
     const nu = {
-      username: code, password, role: 'student', name, code, level, program,
+      username: code, role: 'student', name, code, level, program,
       dept: deptInfo.id, deptName: deptInfo.nameAr,
       phone, advisor: load('assignments', {})[code] || null,
       gpa: 0, completedHours: hours, totalHours: 140, grades: []
     };
+    await setUserPassword(nu, password);
     users.push(nu);
     save('users', users);
     /* كلمة المرور تبقى في قائمة users المحلية للتحقق فقط — ليست في الجلسة */
@@ -573,24 +698,16 @@
     enterApp();
   }
 
-  /* ===== حسابات تجريبية للتجربة (محلية فقط، بلا كلمات مرور في الكود) ===== */
-  /* كلمة المرور تُولَّد عشوائياً على الجهاز عند إنشاء الحساب ولا تُكتب
-     في الكود أبداً؛ الدخول التجريبي يتم بزر واحد دون كتابة كلمة مرور.
+  /* ===== حسابات تجريبية للتجربة (محلية فقط، بلا كلمات مرور إطلاقاً) ===== */
+  /* الحساب التجريبي بلا كلمة مرور مخزنة أصلاً؛ الدخول التجريبي يتم بزر
+     واحد دون كتابة كلمة مرور، فلا يوجد ما يُسرَّب من التخزين المحلي.
      ملاحظة: ensureLocalDemoUsers يحذف أسماء (advisor, affairs, dean, 2023001)
      عند كل دخول، لذلك يستخدم الحساب التجريبي 2023007 و demo-advisor. */
-  function demoPassword() {
-    try {
-      const a = new Uint8Array(12);
-      if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(a);
-      else for (let i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256);
-      return 'demo-' + Array.from(a).map(x => x.toString(36)).join('').slice(0, 16);
-    } catch (_) { return 'demo-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
-  }
   function ensureDemoStudent() {
     const users = load('users', []);
     let st = users.find(u => u.username === '2023007');
     if (!st) {
-      st = { id: 'u_demo_student', username: '2023007', password: demoPassword(), name: 'أحمد محمد علي (طالب تجريبي)', code: '2023007', role: 'student', roles: [{ code: 'student' }], permissions: ['applications.create', 'applications.view', 'academic.view', 'forms.view'], level: 'المستوى الثاني', program: 'برنامج الكيمياء', dept: 'chem', deptName: 'الكيمياء', phone: '01000000007', gpa: 3.2, completedHours: 62, totalHours: 140, grades: [], is_active: true, is_student: true, isDemo: true, createdAt: new Date().toISOString() };
+      st = { id: 'u_demo_student', username: '2023007', name: 'أحمد محمد علي (طالب تجريبي)', code: '2023007', role: 'student', roles: [{ code: 'student' }], permissions: ['applications.create', 'applications.view', 'academic.view', 'forms.view'], level: 'المستوى الثاني', program: 'برنامج الكيمياء', dept: 'chem', deptName: 'الكيمياء', phone: '01000000007', gpa: 3.2, completedHours: 62, totalHours: 140, grades: [], is_active: true, is_student: true, isDemo: true, createdAt: new Date().toISOString() };
       users.push(st); save('users', users);
     }
     return st;
@@ -599,7 +716,7 @@
     const users = load('users', []);
     let adv = users.find(u => u.username === 'demo-advisor');
     if (!adv) {
-      adv = { id: 'u_demo_advisor', username: 'demo-advisor', password: demoPassword(), name: 'د. ولاء عادل الحامدي (مرشدة تجريبية)', role: 'advisor', roles: [{ code: 'advisor' }], permissions: ['students.view', 'applications.view', 'applications.approve', 'applications.reject', 'assignments.view'], dept: 'chem', deptName: 'الكيمياء', phone: '', email: 'demo-advisor@local', is_active: true, isDemo: true, createdAt: new Date().toISOString() };
+      adv = { id: 'u_demo_advisor', username: 'demo-advisor', name: 'د. ولاء عادل الحامدي (مرشدة تجريبية)', role: 'advisor', roles: [{ code: 'advisor' }], permissions: ['students.view', 'applications.view', 'applications.approve', 'applications.reject', 'assignments.view'], dept: 'chem', deptName: 'الكيمياء', phone: '', email: 'demo-advisor@local', is_active: true, isDemo: true, createdAt: new Date().toISOString() };
       users.push(adv); save('users', users);
     }
     return adv;
@@ -711,7 +828,8 @@
     window.setTimeout(() => {
       const byeName = (currentUser && (currentUser.name || currentUser.full_name || currentUser.username)) || '';
       currentUser = null;
-      localStorage.removeItem(K('session'));
+      stopIdleTimer();
+      clearSession();
       document.getElementById('app').classList.remove('admin-mode');
       document.getElementById('app').classList.add('hidden');
       document.getElementById('landing').classList.remove('hidden');
@@ -738,6 +856,7 @@
     updateNotifBadge();
     const home = defaultView();
     navigate(home);
+    armIdleTimer();
     window.PortalShell?.updateEnvironment();
     // طلب إذن الإشعارات مرة واحدة بهدوء (لا يُزعج إن رُفض)
     try {
@@ -853,6 +972,32 @@
     toggleNavGroup(group.querySelector('.nav-group-toggle'));
   }
 
+  /* ===== زر الرجوع ومسار الصفحة الحالية (breadcrumb) ===== */
+  const VIEW_PARENTS = { 'request-detail': 'my-requests', 'form-fill': 'forms-list', 'ss-track': 'my-requests' };
+  function parentViewOf(viewId) {
+    if (viewId === 'request-detail') return detailBack || 'my-requests';
+    if (VIEW_PARENTS[viewId]) return VIEW_PARENTS[viewId];
+    const home = defaultView();
+    return viewId === home ? null : home;
+  }
+  function goBack() {
+    const back = parentViewOf(currentView);
+    if (back && canPage(back)) navigate(back);
+    else navigate(defaultView());
+  }
+  function updateBackNav(viewId) {
+    const backBtn = document.getElementById('back-btn');
+    const crumb = document.getElementById('topbar-crumb');
+    const home = defaultView();
+    const back = parentViewOf(viewId);
+    if (backBtn) backBtn.hidden = !back;
+    if (!crumb) return;
+    const parts = [viewTitle(home) || 'الرئيسية'];
+    if (back && back !== home) parts.push(viewTitle(back));
+    if (viewId !== home) parts.push(viewTitle(viewId));
+    crumb.innerHTML = parts.map((p, i) => i === parts.length - 1 ? '<b>' + arEsc(p) + '</b>' : arEsc(p)).join(' <span aria-hidden="true">‹</span> ');
+  }
+
   function navigate(viewId, push=true) {
     if (viewId === 'academic-structure' || viewId === 'admin-settings') viewId = currentUser && currentUser.role === 'admin' ? 'admin-dashboard' : defaultView();
     if (viewId === 'settings') viewId = 'student-profile';
@@ -872,6 +1017,7 @@
     const el = document.getElementById('view-' + viewId);
     if (el) el.classList.remove('hidden');
     document.getElementById('topbar-title').textContent = viewTitle(viewId);
+    updateBackNav(viewId);
     window.PortalShell?.onNavigate(viewId);
     if (viewId === 'student-dashboard' && currentUser && currentUser.role !== 'student') {
       const fixHomeTitle = () => { const tt = document.getElementById('topbar-title'); if (tt && currentView === 'student-dashboard') tt.textContent = 'القائمة الرئيسية'; };
@@ -3743,6 +3889,12 @@ ${coverPage}${pages}
       if (isAddDrop) { addCourseRow('drop'); addCourseRow('add'); }
       else addCourseRow('generic');
     }
+    const peerB = document.getElementById('peer-fields-block');
+    if (peerB) {
+      peerB.classList.toggle('hidden', f.id !== 'peer');
+      const pt = document.getElementById('ff-peer-type'); if (pt) pt.value = '';
+      const ps = document.getElementById('ff-peer-subject'); if (ps) ps.value = '';
+    }
     navigate('form-fill');
   }
 
@@ -3801,6 +3953,8 @@ ${coverPage}${pages}
     const file = e.target.files[0];
     if (!file) return;
     if (file.size > 5 * 1024 * 1024) { toast('الحد 5 ميجا', 'err'); e.target.value = ''; return; }
+    const okType = ['application/pdf', 'image/png', 'image/jpeg'].includes(file.type) || /\.(pdf|png|jpe?g)$/i.test(file.name || '');
+    if (!okType) { toast('السجل الدراسي يجب أن يكون PDF أو JPG أو PNG', 'err'); e.target.value = ''; return; }
     const reader = new FileReader();
     reader.onload = ev => {
       transcriptData = { name: file.name, type: file.type, data: ev.target.result };
@@ -3843,6 +3997,14 @@ ${coverPage}${pages}
       courses = g;
     }
     const f = S.formTypes.find(x => x.id === currentFormType);
+    let peerAdvising = null;
+    if (currentFormType === 'peer') {
+      const peerType = (fd.get('peerType') || '').trim();
+      const peerSubject = (fd.get('peerSubject') || '').trim();
+      if (!peerType) return toast('اختر نوع الدعم المطلوب من زميل', 'err');
+      const peerLabels = { 'study-partner': 'شريك مذاكرة لمقرر دراسي', 'subject-help': 'شرح ومساعدة في مادة دراسية', 'exam-prep': 'استعداد للامتحانات', 'orientation': 'توجيه وإرشاد لطالب جديد', 'skills': 'مهارات دراسية وتنظيم الوقت' };
+      peerAdvising = { supportType: peerType, supportLabel: peerLabels[peerType] || peerType, subject: peerSubject };
+    }
     const req = {
       id: 'REQ-' + Date.now(),
       type: currentFormType,
@@ -3856,8 +4018,9 @@ ${coverPage}${pages}
       year: fd.get('year'),
       semester: fd.get('semester'),
       courses,
-      studentNotes: fd.get('studentNotes') || '',
+      studentNotes: [peerAdvising ? ('نوع الدعم: ' + peerAdvising.supportLabel + (peerAdvising.subject ? ' — ' + peerAdvising.subject : '')) : '', fd.get('studentNotes') || ''].filter(Boolean).join('\n'),
       transcript: transcriptData,
+      peerAdvising,
       createdAt: new Date().toISOString(),
       status: 'pending_advisor',
       currentStep: 0,
@@ -4119,9 +4282,9 @@ ${coverPage}${pages}
     if (!list.length) { el.innerHTML = '<div class="empty"><i class="fas fa-inbox"></i>لا توجد طلبات بعد</div>'; return; }
     el.innerHTML = list.map(r => {
       const st = statusInfo(r);
-      return `<div class="list-item" onclick="App.viewRequest('${r.id}','my-requests')">
-        <div><div class="fw-bold">${r.formTitle}</div>
-        <div class="text-xs text-muted">${r.id} · ${new Date(r.createdAt).toLocaleString('ar-EG')}</div>
+      return `<div class="list-item" onclick="App.viewRequest('${arEsc(r.id)}','my-requests')">
+        <div><div class="fw-bold">${arEsc(r.formTitle)}${r.type === 'peer' ? ' <span class="badge b-peer">إرشاد أقران</span>' : ''}</div>
+        <div class="text-xs text-muted">${arEsc(r.id)} · ${new Date(r.createdAt).toLocaleString('ar-EG')}</div>
         ${(() => { const dp = deptOfRequest(r); const t = [dp.nameAr, r.program].filter(Boolean).join(' · '); return t ? `<div class="text-xs text-muted">${t}</div>` : ''; })()}
         ${progressHTML(r)}</div>
         <span class="badge ${st.cls}">${st.label}</span>
@@ -4158,17 +4321,17 @@ ${coverPage}${pages}
         <div class="fw-bold mb-2">اتخاذ قرار</div>
         <textarea id="action-note" class="form-control mb-2" rows="3" placeholder="التوصية أو سبب الرفض (مطلوب عند الرفض)"></textarea>
         <div class="flex gap-2">
-          <button class="btn btn-success btn-sm" onclick="App.process('${r.id}','approve')"><i class="fas fa-check"></i> اعتماد</button>
-          <button class="btn btn-danger btn-sm" onclick="App.process('${r.id}','reject')"><i class="fas fa-times"></i> رفض</button>
+          <button class="btn btn-success btn-sm" onclick="App.process('${arEsc(r.id)}','approve')"><i class="fas fa-check"></i> اعتماد</button>
+          <button class="btn btn-danger btn-sm" onclick="App.process('${arEsc(r.id)}','reject')"><i class="fas fa-times"></i> رفض</button>
         </div>
       </div>`;
     }
     const history = (r.history || []).map(h => {
       const act = ({ submit: 'تقديم', approve: 'اعتماد', reject: 'رفض', execute: 'تنفيذ' })[h.action] || h.action;
       return `<div style="border-right:3px solid ${h.action === 'reject' ? 'var(--danger)' : h.action === 'approve' || h.action === 'execute' ? 'var(--success)' : 'var(--blue)'};padding:.5rem .85rem;margin-bottom:.5rem">
-        <div class="fw-bold text-sm">${h.by} <span class="text-muted fw-normal">(${ROLES[h.role] || h.role})</span></div>
+        <div class="fw-bold text-sm">${arEsc(h.by)} <span class="text-muted fw-normal">(${arEsc(ROLES[h.role] || h.role)})</span></div>
         <div class="text-xs text-muted">${new Date(h.at).toLocaleString('ar-EG')} — ${act}</div>
-        ${h.note ? `<div class="text-sm mt-1" style="background:var(--gray-50);padding:.4rem .6rem;border-radius:6px">${h.note}</div>` : ''}
+        ${h.note ? `<div class="text-sm mt-1" style="background:var(--gray-50);padding:.4rem .6rem;border-radius:6px">${arEsc(h.note)}</div>` : ''}
       </div>`;
     }).join('');
 
@@ -4177,29 +4340,30 @@ ${coverPage}${pages}
       if (r.transcript.type && r.transcript.type.startsWith('image/'))
         transcript = `<img src="${r.transcript.data}" style="max-height:200px;border-radius:8px;border:1px solid var(--gray-200);margin-top:.4rem">`;
       else
-        transcript = `<a href="${r.transcript.data}" download="${r.transcript.name}" style="color:var(--blue)">تحميل: ${r.transcript.name}</a>`;
+        transcript = `<a href="${r.transcript.data}" download="${arEsc(r.transcript.name)}" style="color:var(--blue)">تحميل: ${arEsc(r.transcript.name)}</a>`;
     }
-    const courses = (r.courses || []).map(c => `<tr><td>${c.code || ''}</td><td>${c.name || ''}</td><td>${c.hours || ''}</td></tr>`).join('');
+    const courses = (r.courses || []).map(c => `<tr><td>${arEsc(c.code || '')}</td><td>${arEsc(c.name || '')}</td><td>${c.hours || ''}</td></tr>`).join('');
 
     document.getElementById('request-detail-body').innerHTML = `
       <div class="flex justify-between items-center flex-wrap gap-2 mb-3">
-        <div><div class="h3">${r.formTitle}</div><div class="text-xs text-muted">${r.id} · ${new Date(r.createdAt).toLocaleString('ar-EG')}</div></div>
+        <div><div class="h3">${arEsc(r.formTitle)}</div><div class="text-xs text-muted">${arEsc(r.id)} · ${new Date(r.createdAt).toLocaleString('ar-EG')}</div></div>
         <span class="badge ${st.cls}">${st.label}</span>
       </div>
       ${progressHTML(r)}
       ${(r.skipped && r.skipped.length) ? `<div class="alert alert-info mt-3"><i class="fas fa-circle-info"></i> اعتمد ${arEsc(r.skipped[0].byLabel)} هذا الطلب مباشرة، فأُلغي المطلوب من: ${r.skipped.map(x => arEsc(wfLabel(S.workflow.findIndex(w => w.key === x.key)))).join('، ')}.</div>` : ''}
       <div class="grid-3 mt-3 text-sm">
-        <div><span class="text-muted">الطالب:</span> <b>${r.studentName}</b></div>
-        <div><span class="text-muted">الكود:</span> <b>${r.studentCode}</b></div>
-        <div><span class="text-muted">المستوى:</span> <b>${r.level || '—'}</b></div>
-        <div><span class="text-muted">البرنامج:</span> <b>${r.program || '—'}</b></div>
-        <div><span class="text-muted">القسم:</span> <b>${deptOfRequest(r).nameAr || '—'}</b></div>
-        <div><span class="text-muted">العام:</span> <b>${r.year || '—'}</b></div>
-        <div><span class="text-muted">الفصل:</span> <b>${r.semester || '—'}</b></div>
+        <div><span class="text-muted">الطالب:</span> <b>${arEsc(r.studentName)}</b></div>
+        <div><span class="text-muted">الكود:</span> <b>${arEsc(r.studentCode)}</b></div>
+        <div><span class="text-muted">المستوى:</span> <b>${arEsc(r.level || '—')}</b></div>
+        <div><span class="text-muted">البرنامج:</span> <b>${arEsc(r.program || '—')}</b></div>
+        <div><span class="text-muted">القسم:</span> <b>${arEsc(deptOfRequest(r).nameAr || '—')}</b></div>
+        <div><span class="text-muted">العام:</span> <b>${arEsc(r.year || '—')}</b></div>
+        <div><span class="text-muted">الفصل:</span> <b>${arEsc(r.semester || '—')}</b></div>
       </div>
       ${r.studentNotes ? `<div class="alert alert-info mt-3">${arEsc(r.studentNotes).replace(/\n/g,'<br>')}</div>` : ''}
       ${r.academicRequest ? `<div class="card mt-3"><div class="card-body"><div class="fw-bold mb-2">تفاصيل الطلب الأكاديمي</div><div class="grid-3 text-sm"><div>المعدل المسجل: <b>${r.academicRequest.gpa == null ? 'غير متاح' : r.academicRequest.gpa}</b></div><div>الساعات المجتازة: <b>${r.academicRequest.completedHours == null ? 'غير متاح' : r.academicRequest.completedHours}</b></div><div>الساعات الحالية: <b>${r.academicRequest.registeredHours == null ? 'غير متاح' : r.academicRequest.registeredHours}</b></div><div>إجمالي الساعات المطلوبة: <b>${r.academicRequest.totalHours || 0}</b></div><div>تاريخ التنفيذ الفعلي: <b>${r.academicRequest.executionDate || 'لم ينفذ بعد'}</b></div><div>حالة التحقق الأكاديمي: <b>تحتاج إلى مراجعة</b></div></div></div></div>` : ''}
-      <div class="mt-3"><div class="fw-bold mb-2">المقررات</div>
+      ${r.peerAdvising ? `<div class="card mt-3"><div class="card-body"><div class="fw-bold mb-2">تفاصيل إرشاد الأقران</div><div class="grid-3 text-sm"><div>نوع الدعم: <b>${arEsc(r.peerAdvising.supportLabel || r.peerAdvising.supportType || '—')}</b></div><div>المقرر أو الموضوع: <b>${arEsc(r.peerAdvising.subject || '—')}</b></div><div>المرشد: <b>طالب متطوع من نفس القسم والبرنامج (يُسند بعد مراجعة المرشد الأكاديمي)</b></div></div></div></div>` : ''}
+      <div class="mt-3${r.type === 'peer' ? ' hidden' : ''}"><div class="fw-bold mb-2">المقررات</div>
         <table class="data"><thead><tr><th>الكود</th><th>الاسم</th><th>الساعات</th></tr></thead>
         <tbody>${courses || '<tr><td colspan="3" class="text-muted" style="text-align:center">—</td></tr>'}</tbody></table>
       </div>
@@ -4316,9 +4480,9 @@ ${coverPage}${pages}
     if (!list.length) { el.innerHTML = '<div class="empty"><i class="fas fa-check-circle"></i>لا توجد طلبات</div>'; return; }
     el.innerHTML = list.map(r => {
       const st = statusInfo(r);
-      return `<div class="list-item" onclick="App.viewRequest('${r.id}','staff-inbox')">
-        <div><div class="fw-bold">${r.formTitle}</div>
-        <div class="text-sm">${r.studentName} — ${r.studentCode}</div>
+      return `<div class="list-item" onclick="App.viewRequest('${arEsc(r.id)}','staff-inbox')">
+        <div><div class="fw-bold">${arEsc(r.formTitle)}${r.type === 'peer' ? ' <span class="badge b-peer">إرشاد أقران</span>' : ''}</div>
+        <div class="text-sm">${arEsc(r.studentName)} — ${arEsc(r.studentCode)}</div>
         <div class="text-xs text-muted">${[deptOfRequest(r).nameAr, r.program].filter(Boolean).join(' · ') || '—'}</div>
         <div class="text-xs text-muted">${new Date(r.createdAt).toLocaleString('ar-EG')}</div>
         ${progressHTML(r)}</div>
@@ -4568,11 +4732,11 @@ ${coverPage}${pages}
     const t = document.getElementById('users-table');
     if (t) t.innerHTML = users.map(u =>
       `<tr>
-        <td>${u.name || '—'}</td>
-        <td>${u.username}</td>
-        <td><span class="badge badge-blue">${roleName(u.role)}</span></td>
-        <td>${u.code || '—'}</td>
-        <td>${u.phone || '—'}</td>
+        <td>${arEsc(u.name || '—')}</td>
+        <td>${arEsc(u.username)}</td>
+        <td><span class="badge badge-blue">${arEsc(roleName(u.role))}</span></td>
+        <td>${arEsc(u.code || '—')}</td>
+        <td>${arEsc(u.phone || '—')}</td>
       </tr>`
     ).join('') || '<tr><td colspan="5" class="text-muted">لا يوجد مستخدمون</td></tr>';
   }
@@ -4597,7 +4761,9 @@ ${coverPage}${pages}
     }
     const users = load('users', []);
     if (users.some(u => u.username === username)) return toast('اسم المستخدم موجود', 'err');
-    users.push({ username, password, role, name, code: code || (role === 'student' ? username : undefined), phone, is_active: true, createdAt: new Date().toISOString() });
+    const nu = { username, role, name, code: code || (role === 'student' ? username : undefined), phone, is_active: true, createdAt: new Date().toISOString() };
+    await setUserPassword(nu, password);
+    users.push(nu);
     save('users', users);
     toast('تم إنشاء المستخدم (محلي)');
     renderUsersMgmt();
@@ -4609,9 +4775,9 @@ ${coverPage}${pages}
       const st = statusInfo(r);
       return `<label class="list-item" style="cursor:pointer">
         <div class="flex items-center gap-2">
-          <input type="checkbox" class="exp-cb" value="${r.id}">
-          <div><div class="fw-bold text-sm">${r.studentName} — ${r.formTitle}</div>
-          <div class="text-xs text-muted">${r.studentCode}</div></div>
+          <input type="checkbox" class="exp-cb" value="${arEsc(r.id)}">
+          <div><div class="fw-bold text-sm">${arEsc(r.studentName)} — ${arEsc(r.formTitle)}</div>
+          <div class="text-xs text-muted">${arEsc(r.studentCode)}</div></div>
         </div>
         <span class="badge ${st.cls}">${st.label}</span>
       </label>`;
@@ -4651,8 +4817,8 @@ ${coverPage}${pages}
       const otherCourses = courses.filter(c => !coursesAdd.includes(c) && !coursesDrop.includes(c));
 
       const row = (c) => `<tr>
-        <td style="text-align:center;font-family:monospace;font-weight:700">${c.code || '—'}</td>
-        <td>${c.name || '—'}</td>
+        <td style="text-align:center;font-family:monospace;font-weight:700">${arEsc(c.code || '—')}</td>
+        <td>${arEsc(c.name || '—')}</td>
         <td style="text-align:center">${c.hours != null ? c.hours : '—'}</td>
       </tr>`;
 
@@ -4676,30 +4842,30 @@ ${coverPage}${pages}
 
       const notes = r.studentNotes || r.notes || '';
       const hist = (r.history || []).map(h =>
-        `<div class="hist-line"><span class="hist-who">${h.by || ''} (${h.role || ''})</span>
-         <span class="hist-act">${h.action === 'approve' ? 'اعتماد' : h.action === 'reject' ? 'رفض' : h.action === 'submit' ? 'تقديم' : h.action || ''}</span>
+        `<div class="hist-line"><span class="hist-who">${arEsc(h.by || '')} (${arEsc(h.role || '')})</span>
+         <span class="hist-act">${h.action === 'approve' ? 'اعتماد' : h.action === 'reject' ? 'رفض' : h.action === 'submit' ? 'تقديم' : arEsc(h.action || '')}</span>
          <span class="hist-at">${h.at ? new Date(h.at).toLocaleString('ar-EG') : ''}</span>
-         ${h.note ? `<div class="hist-note">${h.note}</div>` : ''}</div>`
+         ${h.note ? `<div class="hist-note">${arEsc(h.note)}</div>` : ''}</div>`
       ).join('');
 
       body += `
       <section class="req">
         <div class="req-head">
           <div class="req-num">${i + 1}</div>
-          <div class="req-title">${r.formTitle || 'طلب'}</div>
+          <div class="req-title">${arEsc(r.formTitle || 'طلب')}</div>
           <div class="req-status">${statusAr(r.status)}</div>
         </div>
         <div class="meta-grid">
-          <div><span class="k">اسم الطالب</span><span class="v">${r.studentName || '—'}</span></div>
-          <div><span class="k">كود الطالب</span><span class="v mono">${r.studentCode || '—'}</span></div>
-          <div><span class="k">المستوى</span><span class="v">${r.level || '—'}</span></div>
-          <div><span class="k">البرنامج</span><span class="v">${r.program || '—'}</span></div>
-          <div><span class="k">العام الجامعي</span><span class="v">${r.year || '2026/2027'}</span></div>
-          <div><span class="k">الفصل</span><span class="v">${r.semester || '—'}</span></div>
+          <div><span class="k">اسم الطالب</span><span class="v">${arEsc(r.studentName || '—')}</span></div>
+          <div><span class="k">كود الطالب</span><span class="v mono">${arEsc(r.studentCode || '—')}</span></div>
+          <div><span class="k">المستوى</span><span class="v">${arEsc(r.level || '—')}</span></div>
+          <div><span class="k">البرنامج</span><span class="v">${arEsc(r.program || '—')}</span></div>
+          <div><span class="k">العام الجامعي</span><span class="v">${arEsc(r.year || '2026/2027')}</span></div>
+          <div><span class="k">الفصل</span><span class="v">${arEsc(r.semester || '—')}</span></div>
           <div><span class="k">تاريخ التقديم</span><span class="v">${r.createdAt ? new Date(r.createdAt).toLocaleString('ar-EG') : '—'}</span></div>
-          <div><span class="k">رقم الطلب</span><span class="v mono">${r.id || '—'}</span></div>
+          <div><span class="k">رقم الطلب</span><span class="v mono">${arEsc(r.id || '—')}</span></div>
         </div>
-        ${notes ? `<div class="notes"><b>ملاحظات الطالب:</b> ${notes}</div>` : ''}
+        ${notes ? `<div class="notes"><b>ملاحظات الطالب:</b> ${arEsc(notes)}</div>` : ''}
         ${coursesHtml}
         ${hist ? `<div class="sec-label">سجل الاعتمادات</div><div class="hist">${hist}</div>` : ''}
         <div class="sign-row">
@@ -4896,7 +5062,13 @@ ${coverPage}${pages}
     } else {
       const users = load('users', []);
       const row = users.find(u => u.username === currentUser.username || u.code === currentUser.code);
-      okCur = !!(row && row.password === cur);
+      if (row) {
+        if (row.password_hash) okCur = await verifyPassword(cur, row.password_hash);
+        else if (row.password != null) {
+          okCur = String(row.password) === String(cur);
+          if (okCur && await migrateLegacyPassword(row)) save('users', users);
+        }
+      }
     }
     if (!okCur) return toast('كلمة المرور الحالية خاطئة', 'err');
     if (window.DB && DB.isOnline()) {
@@ -4906,7 +5078,7 @@ ${coverPage}${pages}
       const users = load('users', []);
       const idx = users.findIndex(u => u.username === currentUser.username || u.code === currentUser.code);
       if (idx < 0) return toast('المستخدم غير موجود محلياً', 'err');
-      users[idx].password = nw;
+      await setUserPassword(users[idx], nw);
       save('users', users);
     }
     /* لا نخزّن كلمة المرور في الجلسة */
@@ -5207,7 +5379,7 @@ ${coverPage}${pages}
     renderStudyCourses,
     fillStudyPrograms,
     onRegDeptChange,
-    switchTab, handleLogin, handleRegister, setupAdmin, tryDemo, installApp, closePwaHelp, logout, confirmLogout, cancelLogout, navigate, toggleNavGroup,
+    switchTab, handleLogin, handleRegister, setupAdmin, tryDemo, installApp, closePwaHelp, logout, confirmLogout, cancelLogout, navigate, goBack, toggleNavGroup,
     openForm, addCourseRow, onTranscript, onAddDropTranscript, submitForm,
     academicRequestContinue, academicRequestAddRow, academicRequestRemoveRow, academicRequestUpdateTotals, academicRequestSubmit,
     toggleFormsCategory, addDropContinueFromInstructions, addDropBack,
@@ -5285,10 +5457,11 @@ ${coverPage}${pages}
   document.getElementById('transcript-input').onchange = onTranscript;
 
   renderLanding();
-  const session = load('session', null);
+  const session = loadSession();
   if (session) {
-    currentUser = saveSession(session); /* تنظيف كلمة المرور من جلسات قديمة */
+    currentUser = saveSession(session); /* تنظيف كلمة المرور من الجلسة */
     enterApp();
   }
+  ['mousemove', 'keydown', 'touchstart', 'click', 'scroll'].forEach(ev => document.addEventListener(ev, onUserActivity, { passive: true }));
   window.PortalShell?.init();
 })();

@@ -79,6 +79,9 @@
   display: flex; align-items: center; justify-content: center;
   gap: 1rem; padding: .75rem 1.5rem;
 }
+/* Round 4: زر تثبيت التطبيق في صفحة الدخول على الطرف الأيسر من الصفحة
+   (في اتجاه RTL الهامش inline-start:auto يدفع الزر إلى اليسار). */
+#pwa-install-btn { margin-inline-start: auto; }
 .brand-lockup {
   display: flex; align-items: center; gap: .55rem; color: #fff;
 }

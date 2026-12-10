@@ -22,8 +22,8 @@
   <meta name="apple-mobile-web-app-title" content="كلية العلوم" />
 
   <link rel="stylesheet" href="vendor/fontawesome/css/60-all.min.css" />
-  <link rel="stylesheet" href="css/17-design-system.css?v=20261125g" />
-  <link rel="stylesheet" href="css/18-landing.css?v=20261202" />
+  <link rel="stylesheet" href="css/17-design-system.css?v=20261210r4" />
+  <link rel="stylesheet" href="css/18-landing.css?v=20261210r4" />
   <link rel="stylesheet" href="css/21-student-voice.css?v=20261202" />
   <link rel="stylesheet" href="css/19-local-backup.css?v=20261202" />
   <link rel="stylesheet" href="css/22-support-messaging.css" />
@@ -32,7 +32,7 @@
   <link rel="stylesheet" href="css/24-student-services.css?v=3" />
   <link rel="stylesheet" href="css/25-advising-ext.css?v=2" />
   <link rel="stylesheet" href="css/26-glass.css?v=12" />
-  <link rel="stylesheet" href="css/27-hubs.css?v=1" />
+  <link rel="stylesheet" href="css/27-hubs.css?v=2" />
 </head>
 <body>
   <div id="toast" class="toast"></div>
@@ -217,7 +217,8 @@
             <button type="button" class="btn btn-ghost btn-sm" aria-controls="sidebar" aria-expanded="false" aria-label="فتح قائمة التنقل" id="menu-btn">
               <i class="fas fa-bars"></i>
             </button>
-            <div class="topbar-title" id="topbar-title">لوحة التحكم</div>
+            <button type="button" class="btn btn-ghost btn-sm" id="back-btn" onclick="App.goBack()" aria-label="رجوع" title="رجوع" hidden><i class="fas fa-arrow-right"></i><span class="back-btn-label">رجوع</span></button>
+            <div class="topbar-title-wrap"><div class="topbar-title" id="topbar-title">لوحة التحكم</div><div class="topbar-crumb" id="topbar-crumb" aria-label="مسار الصفحة الحالية"></div></div>
           </div>
           <div class="topbar-tools">
             <div class="portal-clock" role="group" aria-label="التاريخ والوقت بالتقويم الميلادي">
@@ -388,6 +389,20 @@
                       </table></div>
                     </div>
                     <p class="text-xs text-muted">كود المقرر: حروف إنجليزية + أرقام · الساعات: 2 أو 3 أو 4 فقط · لا تترك جداول الحذف والإضافة فارغة معاً</p>
+                  </div>
+                  <div class="form-group hidden" id="peer-fields-block">
+                    <label for="ff-peer-type">نوع الدعم المطلوب من زميل <span class="text-danger">*</span></label>
+                    <select class="form-control" name="peerType" id="ff-peer-type">
+                      <option value="">اختر نوع الدعم…</option>
+                      <option value="study-partner">شريك مذاكرة لمقرر دراسي</option>
+                      <option value="subject-help">شرح ومساعدة في مادة دراسية</option>
+                      <option value="exam-prep">استعداد للامتحانات</option>
+                      <option value="orientation">توجيه وإرشاد لطالب جديد</option>
+                      <option value="skills">مهارات دراسية وتنظيم الوقت</option>
+                    </select>
+                    <label for="ff-peer-subject" class="mt-2">المقرر أو الموضوع (اختياري)</label>
+                    <input type="text" class="form-control" name="peerSubject" id="ff-peer-subject" placeholder="مثال: كيمياء عضوية 201" />
+                    <p class="text-xs text-muted mt-1">يُسند لك طالب متطوع من نفس القسم والبرنامج بعد مراجعة مرشدك الأكاديمي.</p>
                   </div>
                   <div class="form-group"><label>ملاحظات (اختياري)</label>
                     <textarea class="form-control" name="studentNotes" id="ff-notes" rows="2"></textarea>
@@ -601,7 +616,7 @@
   <script src="js/vendor/37-supabase-config.js"></script>
   <script src="js/vendor/28-db.js"></script>
   <script src="js/vendor/27-backend-db.js"></script>
-  <script src="data/45-seed.js"></script>
+  <script src="data/45-seed.js?v=20261210r4"></script>
   <script src="data/44-roles.js"></script>
   <script src="data/47-study-plans.js"></script>
   <script src="js/vendor/53-xlsx.full.min.js"></script>
@@ -609,17 +624,17 @@
   <script src="js/vendor/24-academic-calculator.js"></script>
   <script src="js/vendor/40-transcript-import-center.js"></script>
   <script src="js/vendor/39-talent-program.js"></script>
-  <script src="js/vendor/58-faculty-management.js"></script>
+  <script src="js/vendor/58-faculty-management.js?v=20261210r4"></script>
   <script src="js/vendor/33-portal-shell.js"></script>
-  <script src="js/vendor/26-app.js?v=20261125g"></script>
+  <script src="js/vendor/26-app.js?v=20261210r4"></script>
   <script src="js/vendor/38-support-messaging.js"></script>
   <script src="js/vendor/36-student-voice.js"></script>
   <script src="js/vendor/35-student-voice-direct.js"></script>
   <script src="js/vendor/31-local-backup.js"></script>
-  <script src="js/vendor/63-student-services.js?v=2"></script>
+  <script src="js/vendor/63-student-services.js?v=3"></script>
   <script src="js/vendor/64-advising-ext.js?v=1"></script>
-  <script src="js/vendor/65-advising-ext2.js?v=3"></script>
-  <script src="js/vendor/66-hub-ia.js?v=1"></script>
+  <script src="js/vendor/65-advising-ext2.js?v=4"></script>
+  <script src="js/vendor/66-hub-ia.js?v=2"></script>
   <script src="js/vendor/41-ui-enhancements.js"></script>
   <script>
     if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('./sw.js').catch(function () {}); }); }

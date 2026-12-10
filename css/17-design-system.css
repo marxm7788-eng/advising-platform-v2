@@ -1669,3 +1669,15 @@ html[data-theme="dark"] .gpa-sheet-head{background:#102027;border-color:#2b4148}
 html[data-theme="dark"] .gpa-sheet-head b{color:#d4e7e8}
 @media(max-width:760px){.gpa-chooser-grid{grid-template-columns:1fr}.gpa-mode-bar{flex-wrap:wrap}.gpa-summary-strip{grid-template-columns:repeat(2,1fr)}.gpa-summary-note{grid-column:1/-1}}
 @media(max-width:520px){.gpa-summary-strip{grid-template-columns:1fr 1fr}.gpa-chooser{padding:1.2rem .9rem}}
+
+/* ===== Round 4: زر الرجوع ومسار الصفحة الحالية في الشريط العلوي ===== */
+.topbar-title-wrap { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+.topbar-crumb { font-size: .72rem; color: var(--muted, #64748b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46vw; }
+.topbar-crumb b { color: inherit; }
+#back-btn { display: inline-flex; align-items: center; gap: .3rem; }
+#back-btn[hidden] { display: none !important; }
+#back-btn .back-btn-label { font-size: .8rem; }
+@media (max-width: 640px) {
+  #back-btn .back-btn-label { display: none; }
+  .topbar-crumb { max-width: 38vw; }
+}

@@ -104,12 +104,15 @@
     if (!confirm('حذف هذا العضو من القائمة؟')) return;
     writeF(readF().filter(r => r.id !== fstate.sel)); fstate.sel = null; renderFaculty();
   }
-  function makeAccount() {
+  async function makeAccount() {
     const pw = prompt('اكتب كلمة المرور الأولية للمرشد (4 أحرف على الأقل)'); if (!pw) return; if (pw.length < 4) return toast('كلمة المرور قصيرة', 'err');
     const rows = readF(); const m = rows.find(r => r.id === fstate.sel); const users = get('users', []);
     const username = 'fac-' + String(rows.indexOf(m) + 1).padStart(3, '0');
     if (users.some(u => u.username === username)) return toast('يوجد حساب بهذا المعرف', 'err');
-    users.push({ username, password: pw, role: 'advisor', name: displayName(m), full_name: displayName(m), dept: m.department, facultyMemberId: m.id, email: m.email || '', phone: m.phone || '', is_active: true, createdAt: new Date().toISOString() });
+    const nu = { username, role: 'advisor', name: displayName(m), full_name: displayName(m), dept: m.department, facultyMemberId: m.id, email: m.email || '', phone: m.phone || '', is_active: true, createdAt: new Date().toISOString() };
+    if (window.FOSAuth && FOSAuth.setUserPassword) await FOSAuth.setUserPassword(nu, pw);
+    else nu.password = pw;
+    users.push(nu);
     set('users', users); m.accountUsername = username; m.accountStatus = 'active'; m.advisorActive = true; writeF(rows);
     toast('تم إنشاء الحساب: ' + username); renderFaculty();
   }

@@ -115,7 +115,8 @@ window.FOS_SEED = {
     { id: 'adddrop', nameAr: 'حذف وإضافة مقررات', category: 'advising', desc: 'حتى نهاية الأسبوع الرابع (أو الثاني صيفي)', icon: 'fa-exchange-alt', color: '#059669', needsCourses: true, needsTranscript: true },
     { id: 'concurrent', nameAr: 'تسجيل المقررات الدراسية المتزامنة', category: 'advising', desc: 'بعد التسجيل على المنصة الإلكترونية', icon: 'fa-link', color: '#7c3aed', needsCourses: true, needsTranscript: false },
     { id: 'increase', nameAr: 'زيادة العبء الدراسي', category: 'advising', desc: 'وفق ضوابط المعدل والساعات ومتطلبات التخرج', icon: 'fa-plus-circle', color: '#2563eb', needsCourses: true, needsTranscript: false },
-    { id: 'gpa', nameAr: 'تحسين المعدل الأكاديمي', category: 'advising', desc: 'إعادة تسجيل مقررات وفق ضوابط تحسين المعدل', icon: 'fa-chart-line', color: '#0d9488', needsCourses: true, needsTranscript: false }
+    { id: 'gpa', nameAr: 'تحسين المعدل الأكاديمي', category: 'advising', desc: 'إعادة تسجيل مقررات وفق ضوابط تحسين المعدل', icon: 'fa-chart-line', color: '#0d9488', needsCourses: true, needsTranscript: false },
+    { id: 'peer', nameAr: 'طلب إرشاد أقران', category: 'advising', desc: 'مرشد زميل من نفس القسم والبرنامج: شريك مذاكرة أو شرح مادة أو استعداد للامتحانات', icon: 'fa-users', color: '#8b5cf6', needsCourses: false, needsTranscript: false }
   ],
 
   workflow: [
@@ -142,7 +143,7 @@ window.FOS_SEED = {
 
   assignments: { '2023001': 'advisor1', '2023002': 'advisor2' },
 
-  periods: Object.fromEntries(['adddrop','concurrent','increase','gpa'].map(k => [k, true])),
+  periods: Object.fromEntries(['adddrop','concurrent','increase','gpa','peer'].map(k => [k, true])),
 
   announcements: [
     { id: 1, title: 'فتح باب التسجيل للفصل الدراسي', date: '2025-09-01', body: 'يبدأ التسجيل الإلكتروني عبر منصة زاد. راجع مرشدك الأكاديمي قبل التسجيل.' },

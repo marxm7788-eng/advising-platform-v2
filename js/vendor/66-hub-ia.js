@@ -257,7 +257,7 @@
     mine.forEach(r => {
       const st = (App().statusInfo && App().statusInfo(r)) || {};
       rows.push({
-        at: r.createdAt || 0, id: r.id || '', kind: 'advising', source: 'إرشاد أكاديمي', title: r.formTitle || 'طلب إرشاد أكاديمي',
+        at: r.createdAt || 0, id: r.id || '', kind: (r.type === 'peer' ? 'peer' : 'advising'), source: (r.type === 'peer' ? 'إرشاد أقران' : 'إرشاد أكاديمي'), title: r.formTitle || 'طلب إرشاد أكاديمي',
         status: st.label || 'قيد المعالجة', tone: r.status === 'executed' ? 'ok' : r.status === 'rejected' ? 'err' : 'wait',
         view: 'my-requests', id2: r.id,
         program: r.program || '', dept: (window.FOSDept ? FOSDept.ofRequest(r).id : ''), deptName: (window.FOSDept ? FOSDept.ofRequest(r).nameAr : '')
@@ -272,7 +272,7 @@
       });
     });
     rows.sort((a, b) => new Date(b.at || 0) - new Date(a.at || 0));
-    const counts = { all: rows.length, advising: rows.filter(r => r.kind === 'advising').length, affairs: rows.filter(r => r.kind === 'affairs').length };
+    const counts = { all: rows.length, advising: rows.filter(r => r.kind === 'advising').length, peer: rows.filter(r => r.kind === 'peer').length, affairs: rows.filter(r => r.kind === 'affairs').length };
     const shown = rows.filter(r => (unifiedFilter === 'all' || r.kind === unifiedFilter) && (unifiedDept === 'all' || (r.dept || '') === unifiedDept) && (unifiedProgram === 'all' || (r.program || '') === unifiedProgram));
     const deptOpts = (window.FOSDept ? FOSDept.list() : []).map(d => '<option value="' + d.id + '"' + (unifiedDept === d.id ? ' selected' : '') + '>' + esc(d.nameAr) + '</option>').join('');
     const progOpts = [...new Set(rows.map(r => r.program || '').filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar')).map(p => '<option value="' + esc(p) + '"' + (unifiedProgram === p ? ' selected' : '') + '>' + esc(p) + '</option>').join('');
@@ -280,6 +280,7 @@
       '<div class="v2-filters" role="group" aria-label="تصفية الطلبات">' +
       '<button type="button" class="v2-filter' + (unifiedFilter === 'all' ? ' active' : '') + '" onclick="FOSHub.setUnifiedFilter(\'all\')">الكل (' + counts.all + ')</button>' +
       '<button type="button" class="v2-filter' + (unifiedFilter === 'advising' ? ' active' : '') + '" onclick="FOSHub.setUnifiedFilter(\'advising\')">إرشاد أكاديمي (' + counts.advising + ')</button>' +
+      '<button type="button" class="v2-filter' + (unifiedFilter === 'peer' ? ' active' : '') + '" onclick="FOSHub.setUnifiedFilter(\'peer\')">إرشاد أقران (' + counts.peer + ')</button>' +
       '<button type="button" class="v2-filter' + (unifiedFilter === 'affairs' ? ' active' : '') + '" onclick="FOSHub.setUnifiedFilter(\'affairs\')">شؤون طلاب (' + counts.affairs + ')</button>' +
       '<select class="form-control" style="width:auto" onchange="FOSHub.setUnifiedDept(this.value)"><option value="all">كل الأقسام</option>' + deptOpts + '</select>' +
       '<select class="form-control" style="width:auto" onchange="FOSHub.setUnifiedProgram(this.value)"><option value="all">كل البرامج</option>' + progOpts + '</select>' +
@@ -301,7 +302,7 @@
     const done = rows.filter(r => r.tone === 'ok').length;
     const listHtml = shown.length ? shown.map((r) => '<div class="list-item ov-latest-row" data-unified-id="' + esc(r.id) + '" data-unified-kind="' + r.kind + '">' +
         '<div class="ov-latest-main"><b>' + esc(r.title) + '</b>' +
-        '<small>' + esc(r.id) + ' · ' + fmtDate(r.at) + '</small><div><span class="badge ' + (r.kind === 'advising' ? 'b-advising' : 'b-affairs') + '">' + esc(r.source) + '</span>' + ((r.deptName || r.program) ? ' <span class="text-xs text-muted">' + esc([r.deptName, r.program].filter(Boolean).join(' · ')) + '</span>' : '') + '</div></div>' +
+        '<small>' + esc(r.id) + ' · ' + fmtDate(r.at) + '</small><div><span class="badge ' + (r.kind === 'peer' ? 'b-peer' : r.kind === 'advising' ? 'b-advising' : 'b-affairs') + '">' + esc(r.source) + '</span>' + ((r.deptName || r.program) ? ' <span class="text-xs text-muted">' + esc([r.deptName, r.program].filter(Boolean).join(' · ')) + '</span>' : '') + '</div></div>' +
         '<span class="badge ' + (r.tone === 'ok' ? 'badge-green' : r.tone === 'err' ? 'badge-red' : 'badge-blue') + '">' + esc(r.status) + '</span>' +
         '</div>').join('') : '<div class="empty"><i class="fas fa-inbox"></i>لا توجد طلبات في هذا التصنيف</div>';
     root.innerHTML = filtersHtml +
@@ -370,7 +371,7 @@
     open, sync, build, renderNav,
     pendingCount: pendingAll,
     renderUnified, renderOverview,
-    setUnifiedFilter: f => { unifiedFilter = (f === 'advising' || f === 'affairs') ? f : 'all'; renderUnified(); },
+    setUnifiedFilter: f => { unifiedFilter = (f === 'advising' || f === 'affairs' || f === 'peer') ? f : 'all'; renderUnified(); },
     setUnifiedDept: d => { unifiedDept = d || 'all'; renderUnified(); },
     setUnifiedProgram: p => { unifiedProgram = p || 'all'; renderUnified(); }
   };
