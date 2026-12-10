@@ -1,5 +1,6 @@
 /* خدمات الطلاب والخريجين — مطابقة لبوابة خدمات الطلاب والخريجين (كلية العلوم):
-   تقديم طلب، متابعة طلب برقم الطلب + كود المتابعة، وإدارة الطلبات. التخزين داخل المتصفح. */
+   تقديم طلب، متابعة طلب برقم الطلب + كود المتابعة، وإدارة الطلبات.
+   Round 6: عند تفعيل Supabase تُقرأ الطلبات وتُكتب فيه؛ وإلا يبقى التخزين داخل المتصفح. */
 (function () {
   'use strict';
 
@@ -22,6 +23,16 @@
   const digits = n => String(Math.floor(Math.random() * Math.pow(10, n))).padStart(n, '0');
   const badge = s => { const x = STATUS[s] || STATUS.new; return `<span class="badge ${x[1]}">${x[0]}</span>`; };
   const root = id => document.getElementById('ss-root-' + id);
+
+  const ROLES_AR = { student: 'الطالب', advisor: 'المرشد الأكاديمي', coordinator: 'منسق الإرشاد بالقسم', manager: 'مدير وحدة الإرشاد', vice: 'وكيل الكلية', dean: 'العميد', affairs: 'شؤون الطلاب', admin: 'مدير النظام' };
+  const dbOnline = () => !!(window.DB && DB.isOnline && DB.isOnline());
+  /* Round 6: قراءة طلبات شؤون الطلاب من Supabase في وضع الخادم؛
+     عند تعذر الاتصال يُرجع التخزين المحلي كاحتياطي. */
+  const loadSvcRows = async () => {
+    if (!dbOnline()) return read();
+    try { return await DB.listServiceRequests({}); }
+    catch (_) { return read(); }
+  };
 
   let draft = null;      // بيانات الطلب أثناء فتح الاستبيان
   let survey = null;     // الاستبيان المحفوظ للطلب الحالي
@@ -64,7 +75,7 @@
     return { kind: g('kind'), level: g('level'), hours: g('hours'), name: g('name'), program: g('program'), dept: g('dept'), no: g('no'), phone: g('phone'), email: g('email'), year: g('year'), details: g('details'), services: [...f.querySelectorAll('[name=service]:checked')].map(x => x.value) };
   }
   function kindChange() { draft = collect(); renderNew(); }
-  function submit(ev) {
+  async function submit(ev) {
     ev.preventDefault(); draft = collect(); const d = draft;
     const bad = (m, n) => { toast(m, 'err'); const el = document.querySelector(`#ss-form [name="${n}"]`); if (el) el.focus(); };
     if (d.name.split(/\s+/).filter(Boolean).length < 3) return bad('اكتب الاسم رباعي', 'name');
@@ -76,10 +87,25 @@
     if (d.email && !/^\S+@\S+\.\S+$/.test(d.email)) return bad('البريد الإلكتروني غير صحيح', 'email');
     if (!d.services.length) return toast('اختر خدمة واحدة على الأقل', 'err');
     if (d.kind === 'graduate' && !survey) return toast('استبيان الخريجين مطلوب قبل إرسال الطلب', 'err');
+    const submitBtn = ev.target && ev.target.querySelector('button[type="submit"]');
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.classList.add('is-loading'); }
     const list = read(); let id; do { id = 'SCI-' + new Date().getFullYear() + '-' + digits(6); } while (list.some(r => r.id === id));
     const now = new Date().toISOString();
     const r = Object.assign({}, d, { id, code: digits(6), deptName: (window.FOSDept && d.dept ? FOSDept.nameOf(d.dept) : ''), survey: d.kind === 'graduate' ? survey : null, status: 'new', reply: '', createdAt: now, updatedAt: now, createdBy: (user() || {}).username || '' });
-    list.unshift(r); write(list); draft = null; survey = null;
+    try {
+      /* Round 6: الحفظ في Supabase أولاً في وضع الخادم (مع نسخة محلية كاحتياط) */
+      if (dbOnline()) {
+        const res = await DB.createServiceRequest(r);
+        if (!res || !res.ok) throw new Error((res && res.error) || 'تعذر حفظ الطلب على الخادم');
+      }
+      list.unshift(r); write(list);
+    } catch (err) {
+      console.error(err);
+      toast(err.message || 'حدث خطأ أثناء حفظ الطلب', 'err');
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.classList.remove('is-loading'); }
+      return;
+    }
+    draft = null; survey = null;
     try { const users = JSON.parse(localStorage.getItem('fos_v2_users') || '[]'); users.filter(u => STAFF.includes(u.role)).forEach(u => App.notifyUser(u.username, `طلب جديد ${r.id} — ${r.name}`, { title: 'طلب خدمة طلابية', type: 'info', link: 'ss-desk' })); } catch (_) {}
     root('ss-new').innerHTML = `<div class="card"><div class="card-body" style="text-align:center;padding:2rem 1rem"><div class="fw-extrabold mb-1" style="font-size:1.1rem"><i class="fas fa-circle-check" style="color:var(--success)"></i> تم إرسال الطلب</div><p class="text-muted text-sm">احتفظ برقم الطلب وكود المتابعة لعرض الحالة ورد شئون الطلاب.</p>
       <div class="grid-2" style="max-width:420px;margin:1rem auto"><div class="card"><div class="card-body"><div class="text-xs text-muted">رقم الطلب</div><div class="fw-extrabold" dir="ltr">${r.id}</div></div></div><div class="card"><div class="card-body"><div class="text-xs text-muted">كود المتابعة</div><div class="fw-extrabold" dir="ltr">${r.code}</div></div></div></div>
@@ -120,36 +146,47 @@
 
   /* ---------- متابعة طلب ---------- */
   /* v2: متابعة موحدة — رقم طلب إرشاد أكاديمي (REQ-…) أو رقم طلب شؤون طلاب (SCI-… / SV-…). */
-  function findAdvising(id) {
+  async function findAdvising(id) {
+    /* Round 6: المتابعة تقرأ من Supabase أولاً في وضع الخادم */
+    if (dbOnline()) {
+      try {
+        const r = await DB.getApplication(id);
+        if (r) { r.history = await DB.loadHistory(r.id); return r; }
+      } catch (_) { /* احتياطي محلي */ }
+    }
     try {
       const list = JSON.parse(localStorage.getItem('fos_v2_requests') || '[]');
       if (!Array.isArray(list)) return null;
       const want = String(id || '').trim().toLowerCase();
-      return list.find(x => String(x.id || '').toLowerCase() === want) || null;
+      const found = list.find(x => String(x.id || '').toLowerCase() === want) || null;
+      /* طلب العرض المحلي لا يظهر في وضع الخادم */
+      if (found && dbOnline() && found.isDemoSeed) return null;
+      return found;
     } catch (_) { return null; }
   }
   function advisingResult(r) {
     const st = (window.App && App.statusInfo) ? App.statusInfo(r) : { label: 'قيد المعالجة', cls: 'badge-blue' };
-    const hist = (r.history || []).map(h => `<div class="text-sm" style="border-right:3px solid var(--blue);padding:.4rem .7rem;margin-bottom:.4rem"><b>${esc(h.by || '')}</b> — ${esc({ submit: 'تقديم', approve: 'اعتماد', reject: 'رفض', execute: 'تنفيذ' }[h.action] || h.action || '')}<div class="text-xs text-muted">${h.at ? fmt(h.at) : ''}${h.note ? ' — ' + esc(h.note) : ''}</div></div>`).join('');
+    const hist = (r.history || []).map(h => `<div class="text-sm" style="border-right:3px solid ${h.action === 'reject' ? 'var(--danger)' : h.action === 'skip' ? 'var(--warning)' : h.action === 'approve' || h.action === 'execute' ? 'var(--success)' : 'var(--blue)'};padding:.4rem .7rem;margin-bottom:.4rem"><b>${esc(h.by || '')}</b>${h.role ? ` <span class="text-muted">(${esc(ROLES_AR[h.role] || h.role)})</span>` : ''} — ${esc({ submit: 'تقديم', approve: 'اعتماد', reject: 'رفض', execute: 'تنفيذ', skip: 'تم التجاوز بموافقة جهة أعلى' }[h.action] || h.action || '')}<div class="text-xs text-muted">${h.at ? fmt(h.at) : ''}${h.note ? ' — ' + esc(h.note) : ''}</div></div>`).join('');
     const isPeer = r.type === 'peer';
     return `<div class="card mt-3"><div class="card-header flex items-center justify-between"><div><div class="text-xs text-muted">${isPeer ? 'طلب إرشاد أقران' : 'طلب إرشاد أكاديمي'}</div><div class="fw-extrabold" dir="ltr">${esc(r.id)}</div></div><span class="badge ${isPeer ? 'b-peer' : 'b-advising'}">${isPeer ? 'إرشاد أقران' : 'إرشاد أكاديمي'}</span> <span class="badge ${st.cls}">${esc(st.label)}</span></div><div class="card-body">
       <div class="grid-2 text-sm"><div><span class="text-muted">الطلب:</span> <b>${esc(r.formTitle || 'طلب إرشاد أكاديمي')}</b></div><div><span class="text-muted">الطالب:</span> <b>${esc(r.studentName || '')}</b></div><div><span class="text-muted">تاريخ التقديم:</span> <b>${r.createdAt ? fmt(r.createdAt) : '—'}</b></div><div><span class="text-muted">آخر تحديث:</span> <b>${r.updatedAt ? fmt(r.updatedAt) : '—'}</b></div></div>
       ${hist ? `<div class="mt-3"><div class="text-muted text-sm mb-1">سجل القرارات</div>${hist}</div>` : ''}
       <div class="mt-3"><button class="btn btn-outline btn-sm" onclick="App.viewRequest('${esc(r.id)}','ss-track')">فتح تفاصيل الطلب</button></div></div></div>`;
   }
-  function renderTrack(id, code) {
+  async function renderTrack(id, code) {
     const el = root('ss-track'); if (!el) return;
     el.innerHTML = `<div class="card"><div class="card-header"><div class="fw-extrabold">متابعة حالة الطلب</div></div><div class="card-body">
       <p class="text-sm text-muted">متابعة موحدة: أدخل رقم طلب إرشاد أكاديمي أو إرشاد أقران (REQ-…) أو رقم طلب شؤون طلاب (SCI-…).</p>
       <form onsubmit="StudentServices.lookup(event)" class="grid-2" style="align-items:end">
         ${field('رقم الطلب', true, `<input class="form-control" id="ss-t-id" dir="ltr" style="text-align:right" placeholder="REQ-… أو SCI-2026-XXXXXX" value="${esc(id || '')}">`)}
         ${field('كود المتابعة', false, `<input class="form-control" id="ss-t-code" dir="ltr" style="text-align:right" inputmode="numeric" placeholder="6 أرقام" value="${esc(code || '')}">`, 'مطلوب لطلبات شؤون الطلاب فقط — طلبات الإرشاد تُتابَع برقم الطلب فقط.')}
-        <div class="form-group"><button class="btn btn-primary" type="submit">عرض الحالة والرد</button></div></form></div></div><div id="ss-track-result">${id ? result(id, code) : ''}</div>`;
+        <div class="form-group"><button class="btn btn-primary" type="submit">عرض الحالة والرد</button></div></form></div></div><div id="ss-track-result">${id ? '<div class="empty">جاري البحث...</div>' : ''}</div>`;
+    if (id) { const box = document.getElementById('ss-track-result'); if (box) box.innerHTML = await result(id, code); }
   }
-  function result(id, code) {
+  async function result(id, code) {
     const rawId = String(id || '').trim();
     if (/^req-/i.test(rawId)) {
-      const adv = findAdvising(rawId);
+      const adv = await findAdvising(rawId);
       if (adv) return advisingResult(adv);
       return `<div class="card mt-3"><div class="card-body"><div class="empty"><i class="fas fa-circle-question"></i>لم يتم العثور على طلب إرشاد بهذا الرقم. تأكد من رقم الطلب.</div></div></div>`;
     }
@@ -157,7 +194,8 @@
     if (/^sv-/.test(want)) want = 'sci-' + want.slice(3);
     const codeTrim = String(code || '').trim();
     const u = user() || {};
-    const r = read().find(x => {
+    const rows = await loadSvcRows();
+    const r = rows.find(x => {
       if (String(x.id || '').toLowerCase() !== want) return false;
       if (x.code === codeTrim) return true;
       if (!codeTrim) {
@@ -173,17 +211,17 @@
       <div class="mt-3"><div class="text-muted text-sm mb-1">الخدمات المطلوبة</div><div>${r.services.map(s => `<span class="badge badge-gray" style="margin:0 0 .3rem .3rem">${esc(s)}</span>`).join('')}</div></div>
       <div class="mt-3"><div class="text-muted text-sm mb-1">رد شئون الطلاب</div>${r.reply ? `<div class="alert alert-success">${esc(r.reply)}</div>` : '<div class="alert alert-info">لم يصل رد بعد. سيظهر هنا عند مراجعة الطلب.</div>'}</div></div></div>`;
   }
-  function lookup(ev) { ev.preventDefault(); document.getElementById('ss-track-result').innerHTML = result(document.getElementById('ss-t-id').value, document.getElementById('ss-t-code').value); }
+  async function lookup(ev) { ev.preventDefault(); const box = document.getElementById('ss-track-result'); if (box) box.innerHTML = '<div class="empty">جاري البحث...</div>'; const html = await result(document.getElementById('ss-t-id').value, document.getElementById('ss-t-code').value); if (box) box.innerHTML = html; }
   function openTrack(id, code) { if (window.App) App.navigate('ss-track'); renderTrack(id, code); }
 
   /* ---------- إدارة الطلبات ---------- */
-  function renderDesk() {
+  async function renderDesk() {
     const el = root('ss-desk'); if (!el) return;
     if (open) return renderOne(open);
     const q = filt.q.trim().toLowerCase();
     const deptOpts = (window.FOS_SEED && FOS_SEED.departments || []).map(x => `<option value="${x.id}" ${filt.dept === x.id ? 'selected' : ''}>${x.nameAr}</option>`).join('');
     const progOpts = (window.FOS_SEED && FOS_SEED.programs || []).map(p => `<option value="${p.id}" ${filt.program === p.id ? 'selected' : ''}>${p.nameAr}</option>`).join('');
-    const rows = read().filter(r => (!filt.status || r.status === filt.status) && (filt.dept === 'all' || (r.dept || '') === filt.dept) && (filt.program === 'all' || (r.program || '') === filt.program) && (!q || [r.id, r.name, r.no, r.phone].some(v => String(v || '').toLowerCase().includes(q))));
+    const rows = (await loadSvcRows()).filter(r => (!filt.status || r.status === filt.status) && (filt.dept === 'all' || (r.dept || '') === filt.dept) && (filt.program === 'all' || (r.program || '') === filt.program) && (!q || [r.id, r.name, r.no, r.phone].some(v => String(v || '').toLowerCase().includes(q))));
     el.innerHTML = `<div class="flex gap-2 mb-3 flex-wrap"><input class="form-control" style="flex:1;min-width:220px" placeholder="ابحث بالاسم أو رقم الطلب أو الهاتف" value="${esc(filt.q)}" oninput="StudentServices.setF('q',this.value)"><select class="form-control" style="width:auto" onchange="StudentServices.setF('status',this.value,true)"><option value="">كل الحالات</option>${Object.keys(STATUS).map(k => `<option value="${k}" ${filt.status === k ? 'selected' : ''}>${STATUS[k][0]}</option>`).join('')}</select><select class="form-control" style="width:auto" onchange="StudentServices.setF('dept',this.value,true)"><option value="all">كل الأقسام</option>${deptOpts}</select><select class="form-control" style="width:auto" onchange="StudentServices.setF('program',this.value,true)"><option value="all">كل البرامج</option>${progOpts}</select></div>
       <div class="card"><div class="card-body" id="ss-desk-list">${tableHTML(rows)}</div></div>`;
   }
@@ -191,15 +229,17 @@
     if (!rows.length) return '<div class="empty"><i class="fas fa-inbox"></i>لا توجد طلبات</div>';
     return `<div class="table-wrap"><table class="data"><thead><tr><th>رقم الطلب</th><th>مقدم الطلب</th><th>الصفة</th><th>القسم</th><th>البرنامج</th><th>الخدمات</th><th>التاريخ</th><th>الحالة</th></tr></thead><tbody>${rows.map(r => `<tr style="cursor:pointer" onclick="StudentServices.openOne('${esc(r.id)}')"><td dir="ltr"><b>${esc(r.id)}</b></td><td>${esc(r.name)}</td><td>${r.kind === 'graduate' ? 'خريج' : 'طالب حالي'}</td><td>${esc(r.deptName || '')}</td><td>${esc(r.program || '')}</td><td>${esc(r.services.join('، '))}</td><td>${fmt(r.createdAt)}</td><td>${badge(r.status)}</td></tr>`).join('')}</tbody></table></div>`;
   }
-  function setF(k, v, full) {
+  async function setF(k, v, full) {
     filt[k] = v;
     if (full) return renderDesk();
     const q = filt.q.trim().toLowerCase();
-    document.getElementById('ss-desk-list').innerHTML = tableHTML(read().filter(r => (!filt.status || r.status === filt.status) && (filt.dept === 'all' || (r.dept || '') === filt.dept) && (filt.program === 'all' || (r.program || '') === filt.program) && (!q || [r.id, r.name, r.no, r.phone].some(x => String(x || '').toLowerCase().includes(q)))));
+    const rows = await loadSvcRows();
+    const listEl = document.getElementById('ss-desk-list');
+    if (listEl) listEl.innerHTML = tableHTML(rows.filter(r => (!filt.status || r.status === filt.status) && (filt.dept === 'all' || (r.dept || '') === filt.dept) && (filt.program === 'all' || (r.program || '') === filt.program) && (!q || [r.id, r.name, r.no, r.phone].some(x => String(x || '').toLowerCase().includes(q)))));
   }
   function openOne(id) { open = id; renderDesk(); }
-  function renderOne(id) {
-    const r = read().find(x => x.id === id); const el = root('ss-desk');
+  async function renderOne(id) {
+    const r = (await loadSvcRows()).find(x => x.id === id); const el = root('ss-desk');
     if (!r) { open = null; return renderDesk(); }
     const kv = (a, b) => `<div><span class="text-muted">${a}:</span> <b>${esc(b || '—')}</b></div>`;
     el.innerHTML = `<button class="btn btn-sm btn-outline mb-3" onclick="StudentServices.back()"><i class="fas fa-arrow-right"></i> رجوع</button>
@@ -214,10 +254,15 @@
         ${field('رد شئون الطلاب (يظهر لمقدم الطلب عند المتابعة)', false, `<textarea class="form-control" id="ss-reply" rows="3">${esc(r.reply)}</textarea>`)}
         <button class="btn btn-primary" onclick="StudentServices.save('${esc(r.id)}')">حفظ</button></div></div>`;
   }
-  function save(id) {
+  async function save(id) {
     const list = read(); const r = list.find(x => x.id === id); if (!r) return;
     const st = document.getElementById('ss-st').value, reply = document.getElementById('ss-reply').value.trim();
     if (st === 'rejected' && !reply) return toast('اكتب سبب الرفض في الرد', 'err');
+    /* Round 6: حفظ الحالة والرد في Supabase في وضع الخادم */
+    if (dbOnline()) {
+      const res = await DB.updateServiceRequest(id, { status: st, reply });
+      if (!res || !res.ok) return toast((res && res.error) || 'تعذر حفظ الرد على الخادم', 'err');
+    }
     r.status = st; r.reply = reply; r.updatedAt = new Date().toISOString(); write(list);
     try { if (r.no && window.App) App.notifyUser(r.no, `تحديث على طلبك ${r.id}: ${STATUS[st][0]}${reply ? ' — ' + reply : ''}`, { title: 'طلب خدمة طلابية', type: st === 'rejected' ? 'error' : 'info', link: 'ss-track' }); } catch (_) {}
     toast('تم الحفظ'); renderOne(id);

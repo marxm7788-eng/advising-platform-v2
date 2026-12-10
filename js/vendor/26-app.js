@@ -400,6 +400,7 @@
     await setUserPassword(adminUser, p1);
     users.unshift(adminUser);
     save('users', users);
+    if (window.DB && DB.isOnline()) DB.syncProfile(adminUser).catch(() => {});
     document.getElementById('setup-pass').value = '';
     document.getElementById('setup-pass-confirm').value = '';
     updateAdminSetupUI();
@@ -430,11 +431,14 @@
     } catch (e) { /* ignore */ }
   }
 
+  let toastTimer = null;
   function toast(msg, type = 'ok') {
     const el = document.getElementById('toast');
+    if (!el) return;
     el.textContent = msg;
     el.className = 'toast ' + type + ' show';
-    setTimeout(() => el.classList.remove('show'), 3200);
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
   }
 
   function setAuthLoading(active, mode = 'login') {
@@ -742,9 +746,11 @@
       if (kind === 'advisor') {
         const adv = ensureDemoAdvisor(); seedDemoRequests();
         currentUser = saveSession(adv);
+        if (window.DB && DB.isOnline()) DB.syncProfile(currentUser).catch(() => {});
       } else {
         const st = ensureDemoStudent(); ensureDemoAdvisor(); seedDemoRequests();
         currentUser = saveSession(st);
+        if (window.DB && DB.isOnline()) DB.syncProfile(currentUser).catch(() => {});
       }
       toast('تم الدخول بالحساب التجريبي');
       showGreeting('hi', (currentUser && currentUser.name) || '');
@@ -999,6 +1005,8 @@
   }
 
   function navigate(viewId, push=true) {
+    /* Round 6 (أ): لا تبقى رسالة خطأ/تنبيه ظاهرة بعد الانتقال لصفحة أخرى */
+    const toastEl = document.getElementById('toast'); if (toastEl) toastEl.classList.remove('show');
     if (viewId === 'academic-structure' || viewId === 'admin-settings') viewId = currentUser && currentUser.role === 'admin' ? 'admin-dashboard' : defaultView();
     if (viewId === 'settings') viewId = 'student-profile';
     const isDetail = viewId === 'request-detail' && currentUser && (canPage('my-requests') || canPage('staff-inbox') || canPage('dean-dashboard'));
@@ -1108,11 +1116,18 @@
     if (u && u.role && u.role !== 'student') return renderRoleHome(u);
     const prog = S.programs.find(p => p.id === u.program || p.nameAr === u.program);
     let reqs = load('requests', []).filter(r => r.studentCode === (u.code || u.username) || r.studentUsername === u.username);
+    let svcReqs = [];
     if (window.DB && DB.isOnline()) {
       reqs = await DB.listApplications({ studentCode: u.code || u.username });
+      try { svcReqs = await DB.listServiceRequests({ createdBy: u.code || u.username }); } catch (_) { svcReqs = []; }
+    } else {
+      try { svcReqs = JSON.parse(localStorage.getItem('fos_v2_ss_requests_v2') || '[]').filter(r => r.createdBy === u.username || r.createdBy === u.code); } catch (_) { svcReqs = []; }
     }
-    const pending = reqs.filter(r => r.status !== 'executed' && r.status !== 'rejected' && r.status !== 'cancelled').length;
-    const executed = reqs.filter(r => r.status === 'executed').length;
+    /* Round 6 (ب): عدّاد «طلباتي» يعدّ الإرشاد وشؤون الطلاب معاً — كان يعدّ الإرشاد فقط */
+    const svcPending = svcReqs.filter(r => r.status !== 'done' && r.status !== 'rejected').length;
+    const svcDone = svcReqs.filter(r => r.status === 'done').length;
+    const pending = reqs.filter(r => r.status !== 'executed' && r.status !== 'rejected' && r.status !== 'cancelled').length + svcPending;
+    const executed = reqs.filter(r => r.status === 'executed').length + svcDone;
     const gpa = u.gpa != null ? Number(u.gpa).toFixed(2) : '—';
     const hours = u.completedHours != null ? u.completedHours : '—';
     const atRisk = u.gpa != null && Number(u.gpa) < 2.0;
@@ -1131,7 +1146,7 @@
     if (stats) {
       stats.hidden = false;
       stats.innerHTML = [
-        { icon: 'fa-file-lines', label: 'طلباتي', value: reqs.length, tone: 'navy' },
+        { icon: 'fa-file-lines', label: 'طلباتي', value: reqs.length + svcReqs.length, tone: 'navy' },
         { icon: 'fa-hourglass-half', label: 'قيد المتابعة', value: pending, tone: 'amber' },
         { icon: 'fa-circle-check', label: 'تم تنفيذها', value: executed, tone: 'green' },
         { icon: 'fa-chart-line', label: 'المعدل المسجل', value: gpa, tone: 'teal' },
@@ -1226,7 +1241,7 @@ function renderStudentProfile() {
     if (u.role === 'student') {
       if (u.program) profileFields.push(['البرنامج', u.program]);
       if (u.level) profileFields.push(['المستوى الدراسي', u.level]);
-      if (u.dept) profileFields.push(['القسم', u.dept]);
+      if (u.dept) profileFields.push(['القسم', deptOfUser(u).nameAr || u.deptName || u.dept]);
     }
     body.innerHTML = `
       <div class="profile-page-head anim-fade-up">
@@ -3705,6 +3720,24 @@ ${coverPage}${pages}
   // ===== Specialized academic request forms (shared workflow, form-specific rules) =====
   let academicRequestStep = 1;
   let academicRequestRows = [];
+  /* Round 6 (ز): مسودة صفوف المقررات — كانت صفوف الخطوة 3 تضيع عند التنقل
+     بعيداً لأنها عاشت في الذاكرة فقط؛ الآن تُحفظ في sessionStorage وتُستعاد
+     عند فتح نفس النموذج، وتُمسح عند نجاح الإرسال. */
+  function academicRequestDraftKey() { return 'fos_v2_ar_draft_' + (currentUser && (currentUser.code || currentUser.username) || 'guest') + '_' + (currentFormType || ''); }
+  function academicRequestSaveDraft() {
+    try {
+      if (!currentFormType || !academicRequestRows.length) { try { sessionStorage.removeItem(academicRequestDraftKey()); } catch (_) {} return; }
+      sessionStorage.setItem(academicRequestDraftKey(), JSON.stringify({ type: currentFormType, rows: academicRequestRows, counter: academicRequestCounter }));
+    } catch (_) {}
+  }
+  function academicRequestLoadDraft() {
+    try {
+      const d = JSON.parse(sessionStorage.getItem(academicRequestDraftKey()) || 'null');
+      if (d && d.type === currentFormType && Array.isArray(d.rows) && d.rows.length) return d;
+    } catch (_) {}
+    return null;
+  }
+  function academicRequestClearDraft() { try { sessionStorage.removeItem(academicRequestDraftKey()); } catch (_) {} }
   let academicRequestCounter = 0;
 
   const academicRequestDefinitions = {
@@ -3765,7 +3798,10 @@ ${coverPage}${pages}
   }
   function renderAcademicRequestWizard(type) {
     const def = academicRequestDefinitions[type]; if (!def) return;
-    currentFormType = type; academicRequestStep = 1; academicRequestRows = []; academicRequestCounter = 0;
+    currentFormType = type; academicRequestStep = 1;
+    const arDraft = academicRequestLoadDraft();
+    if (arDraft) { academicRequestRows = arDraft.rows; academicRequestCounter = arDraft.counter || arDraft.rows.length; }
+    else { academicRequestRows = []; academicRequestCounter = 0; }
     const d = academicRequestStudentData(); const root = document.getElementById('view-form-fill');
     const catalog = academicRequestCatalog(d.program);
     const catalogOptions = catalog.map(c => `<option value=\"${arEsc(c.name)}\" label=\"${arEsc(c.code)} — ${arEsc(c.name)} (${Number(c.hours)||0} س)\"></option><option value=\"${arEsc(c.code)}\" label=\"${arEsc(c.name)} — ${arEsc(c.code)} (${Number(c.hours)||0} س)\"></option>`).join('');
@@ -3806,7 +3842,8 @@ ${coverPage}${pages}
         <label class="ad-declaration mt-3"><input id="ar-final-confirm" type="checkbox"><span>أقر بصحة البيانات المدخلة، وأفهم أن الطلب سيخضع للمراجعة والاعتماد والتنفيذ وفق الإجراءات الرسمية.</span></label>
         <div class="ad-step-actions"><button type="button" class="btn btn-outline" onclick="App.academicRequestContinue(3)">العودة للتعديل</button><button id="ar-submit" type="button" class="btn btn-primary" onclick="App.academicRequestSubmit()"><i class="fas fa-paper-plane"></i> إرسال الطلب للمراجعة</button></div>
       </section></div>`;
-    academicRequestAddRow();
+    if (academicRequestRows.length) { const savedArRows = academicRequestRows.slice(); academicRequestRows = []; academicRequestCounter = 0; savedArRows.forEach(r => academicRequestAddRow(r)); academicRequestCounter = Math.max(0, ...savedArRows.map(r => r.id || 0)); } else academicRequestAddRow();
+    academicRequestUpdateTotals();
   }
 
   function academicRequestCatalog(programName) {
@@ -3843,16 +3880,16 @@ ${coverPage}${pages}
     }
     academicRequestShowStep(step);
   }
-  function academicRequestAddRow() {
-    const body=document.getElementById('ar-course-rows');if(!body)return;const n=++academicRequestCounter;const row={id:n,name:'',code:'',hours:'',prerequisites:'',checks:{conflict:'needs_review',prerequisite:'needs_review',concurrent:'needs_review',closed:'needs_review'}};academicRequestRows.push(row);
-    const tr=document.createElement('tr');tr.dataset.rowId=String(n);tr.innerHTML=`<td>${academicRequestRows.length}</td><td><input class="form-control" data-field="name" list="ar-course-catalog" placeholder="ابحث باسم المقرر أو اختر من الخطة" value=""></td><td><input class="form-control" data-field="code" list="ar-course-catalog" placeholder="ابحث بالكود أو اختر من الخطة" value=""></td><td><select class="form-control" data-field="hours"><option value="" selected>اختر</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></td>${currentFormType==='concurrent'?`<td><input class="form-control" data-field="prerequisites" placeholder="اسم المقرر السابق"></td><td><div class="ar-check-badges"><span>تعارض: مراجعة</span><span>متطلب: مراجعة</span><span>تزامن: مراجعة</span><span>الشعبة: مراجعة</span></div></td>`:''}<td><button type="button" class="btn btn-ghost btn-sm" title="حذف المقرر" onclick="App.academicRequestRemoveRow(${n})"><i class="fas fa-times"></i></button></td>`;
+  function academicRequestAddRow(saved) {
+    const body=document.getElementById('ar-course-rows');if(!body)return;const n=saved?saved.id:++academicRequestCounter;const row=saved||{id:n,name:'',code:'',hours:'',prerequisites:'',checks:{conflict:'needs_review',prerequisite:'needs_review',concurrent:'needs_review',closed:'needs_review'}};academicRequestRows.push(row);
+    const tr=document.createElement('tr');tr.dataset.rowId=String(n);tr.innerHTML=`<td>${academicRequestRows.length}</td><td><input class="form-control" data-field="name" list="ar-course-catalog" placeholder="ابحث باسم المقرر أو اختر من الخطة" value="${arEsc(row.name||'')}"></td><td><input class="form-control" data-field="code" list="ar-course-catalog" placeholder="ابحث بالكود أو اختر من الخطة" value="${arEsc(row.code||'')}"></td><td><select class="form-control" data-field="hours"><option value="" ${!row.hours?'selected':''}>اختر</option><option value="2" ${Number(row.hours)===2?'selected':''}>2</option><option value="3" ${Number(row.hours)===3?'selected':''}>3</option><option value="4" ${Number(row.hours)===4?'selected':''}>4</option></select></td>${currentFormType==='concurrent'?`<td><input class="form-control" data-field="prerequisites" placeholder="اسم المقرر السابق" value="${arEsc(row.prerequisites||'')}"></td><td><div class="ar-check-badges"><span>تعارض: مراجعة</span><span>متطلب: مراجعة</span><span>تزامن: مراجعة</span><span>الشعبة: مراجعة</span></div></td>`:''}<td><button type="button" class="btn btn-ghost btn-sm" title="حذف المقرر" onclick="App.academicRequestRemoveRow(${n})"><i class="fas fa-times"></i></button></td>`;
     tr.querySelectorAll('[data-field]').forEach(el=>el.addEventListener('input',()=>{row[el.dataset.field]=el.value;if(el.dataset.field==='name'||el.dataset.field==='code')academicRequestSyncCatalogRow(row);academicRequestUpdateTotals();}));tr.querySelectorAll('[data-field="hours"]').forEach(el=>el.addEventListener('change',()=>{row.hours=Number(el.value);academicRequestUpdateTotals();}));body.appendChild(tr);academicRequestUpdateTotals();
   }
   function academicRequestRemoveRow(id){academicRequestRows=academicRequestRows.filter(r=>r.id!==id);const tr=document.querySelector(`#ar-course-rows tr[data-row-id="${id}"]`);if(tr)tr.remove();document.querySelectorAll('#ar-course-rows tr').forEach((tr,i)=>tr.cells[0].textContent=String(i+1));academicRequestUpdateTotals();}
-  function academicRequestUpdateTotals(){const total=academicRequestRows.reduce((n,r)=>n+Number(r.hours||0),0);const el=document.getElementById('ar-total-hours');if(el)el.textContent='إجمالي الساعات: '+total;}
+  function academicRequestUpdateTotals(){const total=academicRequestRows.reduce((n,r)=>n+Number(r.hours||0),0);const el=document.getElementById('ar-total-hours');if(el)el.textContent='إجمالي الساعات: '+total;academicRequestSaveDraft();}
   function academicRequestBuildReview(){const d=academicRequestStudentData();const def=academicRequestDefinitions[currentFormType];const total=academicRequestRows.reduce((n,r)=>n+Number(r.hours||0),0);const rows=academicRequestRows.map((r,i)=>`<tr><td>${i+1}</td><td>${arEsc(r.name)}</td><td>${arEsc(r.code)}</td><td>${r.hours}</td>${currentFormType==='concurrent'?`<td>${arEsc(r.prerequisites||'—')}</td><td>تحتاج إلى مراجعة</td>`:''}</tr>`).join('');const kind=document.getElementById('ar-increase-kind');const more=currentFormType==='increase'?`<p><b>نوع الزيادة:</b> ${arEsc(kind?.selectedOptions[0]?.textContent||'—')}</p>`:currentFormType==='gpa'?`<p><b>الحد الأقصى:</b> 12 ساعة معتمدة — <b>المختار:</b> ${total} ساعة</p>`:'';const box=document.getElementById('ar-review-summary');if(box)box.innerHTML=`<div class="ad-review-card"><h4>بيانات الطالب</h4><p><b>الاسم:</b> ${arEsc(d.name)}　 <b>الكود:</b> ${arEsc(d.code)}</p><p><b>المستوى:</b> ${arEsc(document.getElementById('ar-level')?.value)}　 <b>البرنامج:</b> ${arEsc(d.program||'غير متاح')}</p><p><b>العام:</b> ${arEsc(document.getElementById('ar-year')?.value)}　 <b>الفصل:</b> ${arEsc(document.getElementById('ar-semester')?.value)}</p>${more}<h4 class="mt-3">المقررات</h4><div class="table-responsive"><table class="data"><thead><tr><th>#</th><th>المقرر</th><th>الكود</th><th>الساعات</th>${currentFormType==='concurrent'?'<th>المتطلب السابق</th><th>الحالة</th>':''}</tr></thead><tbody>${rows}</tbody></table></div><p><b>إجمالي الساعات المختارة:</b> ${total}</p><p><b>ملاحظات الطالب:</b> ${arEsc(document.getElementById('ar-student-notes')?.value||'—')}</p><p class="text-muted text-xs">سيُرسل الطلب إلى مسار المراجعة الحالي. لم يتم تنفيذ التسجيل الأكاديمي بهذه الخطوة.</p></div>`;}
   async function academicRequestSubmit(){if(!currentUser||currentUser.role!=='student')return toast('لا تملك صلاحية تقديم هذا الطلب','err');if(!document.getElementById('ar-final-confirm')?.checked)return toast('يرجى تأكيد الإقرار قبل الإرسال','err');const btn=document.getElementById('ar-submit');if(btn){btn.disabled=true;btn.classList.add('is-loading');}const d=academicRequestStudentData();const def=academicRequestDefinitions[currentFormType];const now=new Date().toISOString();const kind=document.getElementById('ar-increase-kind')?.value||null;const total=academicRequestRows.reduce((n,r)=>n+Number(r.hours||0),0);const notes=(document.getElementById('ar-student-notes')?.value||'').trim();const courses=academicRequestRows.map(r=>({name:r.name.trim(),code:r.code.trim(),hours:Number(r.hours),prerequisites:r.prerequisites||'',action:'register',academicChecks:r.checks}));const req={id:'REQ-'+Date.now(),type:currentFormType,formTitle:def.title,studentName:d.name,studentCode:d.code,level:document.getElementById('ar-level').value,program:d.program,dept:(deptOfUser(currentUser).id || deptOfProgram(d.program).id),deptName:(deptOfUser(currentUser).nameAr || deptOfProgram(d.program).nameAr),year:document.getElementById('ar-year').value,semester:document.getElementById('ar-semester').value,phone:d.phone,completedHours:d.completedHours,registeredHours:d.registeredHours,courses,studentNotes:[notes,`إجمالي الساعات المطلوبة: ${total}`,kind?`نوع زيادة العبء: ${kind}`:''].filter(Boolean).join('\n'),academicRequest:{kind,totalHours:total,gpa:d.gpa,completedHours:d.completedHours,registeredHours:d.registeredHours,eligibilityReview:(d.gpa===null||d.completedHours===null||d.registeredHours===null)?'needs_review':'review_required',prerequisitesReview:'needs_review',conflictReview:'needs_review',concurrencyReview:'needs_review',sectionStatusReview:'needs_review',studentDeclaration:true,submittedAt:now,advisorRecommendation:null,reviewNotes:[],executionDate:null},declarationAccepted:true,createdAt:now,status:'pending_advisor',currentStep:0,history:[{step:'submit',by:d.name||'الطالب',role:'student',action:'submit',note:notes,at:now}],advisorUsername:d.code?(currentUser.advisor||load('assignments',{})[d.code]||null):null};
-    try{if(window.DB&&DB.isOnline()){const res=await DB.createApplication(req);if(!res||!res.ok)throw new Error(res?.error||'تعذر حفظ الطلب على الخادم');await notifyRoute(req,`طلب جديد: ${req.formTitle} — ${req.studentName}`,{title:'طلب أكاديمي جديد',type:'info'});}else{const requests=load('requests',[]);requests.unshift(req);save('requests',requests);await notifyRoute(req,`طلب جديد: ${req.formTitle} — ${req.studentName}`,{title:'طلب أكاديمي جديد',type:'info'});}const root=document.getElementById('view-form-fill');root.innerHTML=`<div class="ad-success-card"><div class="ad-success-mark"><i class="fas fa-check"></i></div><div class="fw-extrabold">تم إرسال الطلب للمراجعة</div><p>تم حفظ طلبك وإرساله إلى مسار المراجعة. لم يتم تسجيل المقررات أو تغيير العبء أو المعدل الأكاديمي تلقائيًا.</p><div class="ad-reference"><small>الرقم المرجعي للطلب</small><strong>${arEsc(req.id)}</strong></div><div class="flex gap-2 justify-center flex-wrap"><button type="button" class="btn btn-primary" onclick="App.navigate('my-requests')">متابعة طلباتي</button><button type="button" class="btn btn-outline" onclick="App.navigate('forms-list')">العودة للنماذج</button></div></div>`;toast('تم تقديم الطلب بنجاح — '+req.id);}catch(err){console.error(err);toast(err.message||'حدث خطأ أثناء حفظ الطلب','err');if(btn){btn.disabled=false;btn.classList.remove('is-loading');}}
+    try{if(window.DB&&DB.isOnline()){const res=await DB.createApplication(req);if(!res||!res.ok)throw new Error(res?.error||'تعذر حفظ الطلب على الخادم');await notifyRoute(req,`طلب جديد: ${req.formTitle} — ${req.studentName}`,{title:'طلب أكاديمي جديد',type:'info'});}else{const requests=load('requests',[]);requests.unshift(req);save('requests',requests);await notifyRoute(req,`طلب جديد: ${req.formTitle} — ${req.studentName}`,{title:'طلب أكاديمي جديد',type:'info'});}const root=document.getElementById('view-form-fill');root.innerHTML=`<div class="ad-success-card"><div class="ad-success-mark"><i class="fas fa-check"></i></div><div class="fw-extrabold">تم إرسال الطلب للمراجعة</div><p>تم حفظ طلبك وإرساله إلى مسار المراجعة. لم يتم تسجيل المقررات أو تغيير العبء أو المعدل الأكاديمي تلقائيًا.</p><div class="ad-reference"><small>الرقم المرجعي للطلب</small><strong>${arEsc(req.id)}</strong></div><div class="flex gap-2 justify-center flex-wrap"><button type="button" class="btn btn-primary" onclick="App.navigate('my-requests')">متابعة طلباتي</button><button type="button" class="btn btn-outline" onclick="App.navigate('forms-list')">العودة للنماذج</button></div></div>`;toast('تم تقديم الطلب بنجاح — '+req.id);academicRequestClearDraft();}catch(err){console.error(err);toast(err.message||'حدث خطأ أثناء حفظ الطلب','err');if(btn){btn.disabled=false;btn.classList.remove('is-loading');}}
   }
 
   function openForm(type) {
@@ -4036,18 +4073,29 @@ ${coverPage}${pages}
       history: [{ step: 'submit', by: currentUser.name, role: 'student', action: 'submit', note: fd.get('studentNotes') || '', at: new Date().toISOString() }],
       advisorUsername: currentUser.advisor || load('assignments', {})[currentUser.code] || null
     };
-    if (window.DB && DB.isOnline()) {
-      const res = await DB.createApplication(req);
-      if (!res.ok) return toast(res.error || 'فشل حفظ الطلب', 'err');
-      await notifyRoute(req, `طلب جديد من ${req.studentName}: ${req.formTitle}`, { title: 'طلب جديد', type: 'info' });
-    } else {
-      const requests = load('requests', []);
-      requests.unshift(req);
-      save('requests', requests);
-      await notifyRoute(req, `طلب جديد من ${req.studentName}: ${req.formTitle}`, { title: 'طلب جديد', type: 'info' });
+    /* Round 6: منع الضغط المزدوج + تأكيد واضح برقم الطلب (كان الإرسال بلا أي
+       رد فعل فينجح الحفظ في الخادم بينما يظن الطالب أنه لم يُرسل فيضغط مجدداً) */
+    const submitBtn = (e && e.submitter) || (e && e.target && e.target.querySelector('button[type="submit"]'));
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.classList.add('is-loading'); }
+    try {
+      if (window.DB && DB.isOnline()) {
+        const res = await DB.createApplication(req);
+        if (!res.ok) throw new Error(res.error || 'تعذر حفظ الطلب على الخادم');
+        await notifyRoute(req, `طلب جديد من ${req.studentName}: ${req.formTitle}`, { title: 'طلب جديد', type: 'info' });
+      } else {
+        const requests = load('requests', []);
+        requests.unshift(req);
+        save('requests', requests);
+        await notifyRoute(req, `طلب جديد من ${req.studentName}: ${req.formTitle}`, { title: 'طلب جديد', type: 'info' });
+      }
+      const formRoot = document.getElementById('view-form-fill');
+      if (formRoot) formRoot.innerHTML = `<div class="ad-success-card"><div class="ad-success-mark"><i class="fas fa-check"></i></div><div class="fw-extrabold">تم إرسال الطلب للمراجعة</div><p>تم حفظ طلبك وإرساله إلى مسار المراجعة. لم يتم تنفيذ أي تغيير أكاديمي بهذه الخطوة.</p><div class="ad-reference"><small>الرقم المرجعي للطلب</small><strong>${arEsc(req.id)}</strong></div><div class="flex gap-2 justify-center flex-wrap"><button type="button" class="btn btn-primary" onclick="App.navigate('my-requests')">متابعة طلباتي</button><button type="button" class="btn btn-outline" onclick="App.navigate('forms-list')">العودة للنماذج</button></div></div>`;
+      toast('تم تقديم الطلب بنجاح — رقم المرجع: ' + req.id);
+    } catch (err) {
+      console.error(err);
+      toast(err.message || 'حدث خطأ أثناء حفظ الطلب', 'err');
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.classList.remove('is-loading'); }
     }
-    toast('تم تقديم الطلب بنجاح — رقم المرجع: ' + req.id);
-    navigate('my-requests');
   }
 
   /* ===== Notifications System ===== */
@@ -4138,7 +4186,10 @@ ${coverPage}${pages}
   }
 
   async function notifyRoute(req, text, opts) {
-    if (req && req.advisorUsername) return notifyRoute(req, text, opts);
+    /* Round 6: كان هذا السطر يستدعي نفس الدالة بلا نهاية عند وجود مرشد مسند،
+       فينهار الإرسال بعد حفظ الطلب في قاعدة البيانات وقبل أي تأكيد — سبب
+       تكرار الطلبات 3 مرات في اختبار 2026-12-11. */
+    if (req && req.advisorUsername) return notifyUser(req.advisorUsername, text, opts);
     const users = load('users', []);
     let targets = users.filter(u => u.role === 'advisor');
     if (!targets.length) targets = users.filter(u => ['manager', 'vice', 'dean', 'admin'].includes(u.role));
@@ -4273,7 +4324,8 @@ ${coverPage}${pages}
       else if (r.status === 'executed') cls = 'done';
       else cls = wi < r.currentStep ? 'done' : wi === r.currentStep ? 'current' : 'pending';
       if (i > 0) h += `<div class="step-line ${cls === 'done' || cls === 'skip' || r.status === 'executed' ? 'done' : ''}"></div>`;
-      const sub = cls === 'skip' ? `<div class="step-sub">اعتمد ${skipped[s0.key].byLabel}</div>` : '';
+      const sk = skipped[s0.key];
+      const sub = cls === 'skip' ? `<div class="step-sub">تم التجاوز — وافقت جهة أعلى: ${arEsc(sk.by || '')}${sk.byLabel ? ' (' + arEsc(sk.byLabel) + ')' : ''}</div>` : '';
       h += `<div class="step"><div class="step-dot ${cls}">${cls === 'done' ? '✓' : cls === 'rejected' ? '✕' : cls === 'skip' ? '–' : i + 1}</div><div class="step-lbl${cls === 'skip' ? ' step-skip' : ''}">${s0.label}</div>${sub}</div>`;
     });
     return h + '</div>';
@@ -4336,8 +4388,8 @@ ${coverPage}${pages}
       </div>`;
     }
     const history = (r.history || []).map(h => {
-      const act = ({ submit: 'تقديم', approve: 'اعتماد', reject: 'رفض', execute: 'تنفيذ' })[h.action] || h.action;
-      return `<div style="border-right:3px solid ${h.action === 'reject' ? 'var(--danger)' : h.action === 'approve' || h.action === 'execute' ? 'var(--success)' : 'var(--blue)'};padding:.5rem .85rem;margin-bottom:.5rem">
+      const act = ({ submit: 'تقديم', approve: 'اعتماد', reject: 'رفض', execute: 'تنفيذ', skip: 'تم التجاوز بموافقة جهة أعلى' })[h.action] || h.action;
+      return `<div style="border-right:3px solid ${h.action === 'reject' ? 'var(--danger)' : h.action === 'skip' ? 'var(--warning)' : h.action === 'approve' || h.action === 'execute' ? 'var(--success)' : 'var(--blue)'};padding:.5rem .85rem;margin-bottom:.5rem">
         <div class="fw-bold text-sm">${arEsc(h.by)} <span class="text-muted fw-normal">(${arEsc(ROLES[h.role] || h.role)})</span></div>
         <div class="text-xs text-muted">${new Date(h.at).toLocaleString('ar-EG')} — ${act}</div>
         ${h.note ? `<div class="text-sm mt-1" style="background:var(--gray-50);padding:.4rem .6rem;border-radius:6px">${arEsc(h.note)}</div>` : ''}
@@ -4359,7 +4411,7 @@ ${coverPage}${pages}
         <span class="badge ${st.cls}">${st.label}</span>
       </div>
       ${progressHTML(r)}
-      ${(r.skipped && r.skipped.length) ? `<div class="alert alert-info mt-3"><i class="fas fa-circle-info"></i> اعتمد ${arEsc(r.skipped[0].byLabel)} هذا الطلب مباشرة، فأُلغي المطلوب من: ${r.skipped.map(x => arEsc(wfLabel(S.workflow.findIndex(w => w.key === x.key)))).join('، ')}.</div>` : ''}
+      ${(r.skipped && r.skipped.length) ? `<div class="alert alert-info mt-3"><i class="fas fa-circle-info"></i> ${r.skipped[0].reason === 'reject' ? 'رفضت جهة أعلى' : 'وافقت جهة أعلى'} (${arEsc(r.skipped[0].by || '')}${r.skipped[0].byLabel ? ' — ' + arEsc(r.skipped[0].byLabel) : ''}) ${r.skipped[0].reason === 'reject' ? 'الطلب، فأُلغيت الخطوات الأدنى المعلّقة' : 'هذا الطلب مباشرة، فأُلغي المطلوب من'}: ${r.skipped.map(x => arEsc(wfLabel(S.workflow.findIndex(w => w.key === x.key)))).join('، ')}.</div>` : ''}
       <div class="grid-3 mt-3 text-sm">
         <div><span class="text-muted">الطالب:</span> <b>${arEsc(r.studentName)}</b></div>
         <div><span class="text-muted">الكود:</span> <b>${arEsc(r.studentCode)}</b></div>
@@ -4405,8 +4457,17 @@ ${coverPage}${pages}
     const step = S.workflow[r.currentStep];
     const me = wfLevel(currentUser.role);
     const roleLabel = roleName(currentUser.role);
+    const nowIso = new Date().toISOString();
+    /* Round 6 — قاعدة موافقة الجهة الأعلى تلغي دور الجهة الأدنى:
+       إذا وافقت (أو رفضت) جهة أعلى وخطوات أدنى ما زالت معلّقة، تُلغى تلك
+       الخطوات وتُسجَّل كـ"تم تجاوزه بموافقة جهة أعلى" مع اسم من وافق ووقته. */
+    const pendingLower = [];
+    if (me > r.currentStep) {
+      for (let i = r.currentStep; i < me; i++) pendingLower.push({ key: S.workflow[i].key, by: currentUser.name, byRole: currentUser.role, byLabel: roleLabel, at: nowIso, reason: action === 'reject' ? 'reject' : 'approve' });
+    }
+    if (pendingLower.length) r.skipped = [...(r.skipped || []), ...pendingLower];
     if (!r.history) r.history = [];
-    r.history.push({ step: step?.key, by: currentUser.name, role: currentUser.role, action, note, at: new Date().toISOString() });
+    r.history.push({ step: step?.key, by: currentUser.name, role: currentUser.role, action, note, at: nowIso });
     const notifyStudent = async (text, o) => {
       await notifyUser(r.studentCode, text, o);
       if (r.studentUsername && r.studentUsername !== r.studentCode) await notifyUser(r.studentUsername, text, o);
@@ -4416,11 +4477,7 @@ ${coverPage}${pages}
       r.rejectedBy = roleLabel;
       await notifyStudent(`تم رفض طلبك (${r.formTitle}) من ${roleLabel}: ${note}`, { title: 'رفض الطلب', type: 'error', link: 'my-requests' });
     } else {
-      // اعتماد جهة أعلى يلغي المطلوب من الجهات الأدنى في المسار
-      if (me > r.currentStep) {
-        r.skipped = r.skipped || [];
-        for (let i = r.currentStep; i < me; i++) r.skipped.push({ key: S.workflow[i].key, by: currentUser.name, byRole: currentUser.role, byLabel: roleLabel });
-      }
+      // اعتماد جهة أعلى يلغي المطلوب من الجهات الأدنى في المسار (سُجّل أعلاه في r.skipped)
       r.approvals = r.approvals || [];
       r.approvals.push({ key: S.workflow[me].key, by: currentUser.name, role: currentUser.role, at: new Date().toISOString() });
       if (me >= S.workflow.length - 1) {
@@ -4438,9 +4495,9 @@ ${coverPage}${pages}
         for (const u of targets) await notifyUser(u.username, `طلب بانتظار اعتمادك: ${r.formTitle} — ${r.studentName}`, { title: 'طلب للمراجعة', type: 'info' });
       }
       // أخبر الجهات الأدنى التي أُلغي دورها
-      if (r.skipped && r.skipped.length) {
+      if (pendingLower.length) {
         const users = load('users', []);
-        for (const sk of r.skipped.filter(x => x.byRole === currentUser.role)) {
+        for (const sk of pendingLower) {
           const lowRole = S.workflow.find(w => w.key === sk.key)?.role;
           const lowUsers = users.filter(u => u.role === lowRole && (lowRole !== 'advisor' || !r.advisorUsername || u.username === r.advisorUsername));
           for (const u of lowUsers) await notifyUser(u.username, `${roleLabel} اعتمد الطلب (${r.formTitle} — ${r.studentName}) مباشرة، ولا يلزم إجراء منك.`, { title: 'اعتماد من جهة أعلى', type: 'info' });
@@ -4448,8 +4505,14 @@ ${coverPage}${pages}
       }
     }
     const histEntry = r.history[r.history.length - 1];
+    /* Round 6: حفظ التجاوز في قاعدة البيانات — صف سجل لكل خطوة متجاوَزة
+       (action: 'skip') + الخطوات المتجاوَزة داخل request_metadata حتى تظهر
+       بعد إعادة التحميل؛ وإلا ضاع التجاوز مع أول تحديث للصفحة. */
+    const skipHistory = pendingLower.map(sk => ({ step: sk.key, by: sk.by, role: sk.byRole, action: 'skip', note: (S.workflow.find(w => w.key === sk.key)?.label || sk.key) + (action === 'reject' ? ' — أُلغيت لرفض الطلب من جهة أعلى' : ' — تم التجاوز بموافقة جهة أعلى'), at: sk.at }));
     if (window.DB && DB.isOnline()) {
-      await DB.updateApplication(r.id, { status: r.status, currentStep: r.currentStep }, histEntry);
+      const patch = { status: r.status, currentStep: r.currentStep };
+      if (pendingLower.length) patch.requestMetadata = { ...(r.requestMetadata || {}), skipped: r.skipped };
+      await DB.updateApplication(r.id, patch, histEntry, skipHistory);
     } else {
       requests[idx] = r;
       save('requests', requests);
@@ -5392,7 +5455,7 @@ ${coverPage}${pages}
     openForm, addCourseRow, onTranscript, onAddDropTranscript, submitForm,
     academicRequestContinue, academicRequestAddRow, academicRequestRemoveRow, academicRequestUpdateTotals, academicRequestSubmit,
     toggleFormsCategory, addDropContinueFromInstructions, addDropBack,
-    addAddDropRow: addDropRow, onAddDropCoursePick, removeAddDropRow,
+    addAddDropRow: addDropRow, onAddDropCoursePick, removeAddDropRow, updateAddDropProgramVisibility,
     addDropValidateData, addDropValidateCourses, updateAddDropPrograms, submitAddDrop, saveAddDropDraft, printAddDropRequest, printAddDropCurrent,
     viewRequest, process, goBackDetail, loadStore: load, saveStore: save, statusInfo, progressHTML, canAction, wfLevel, notifyRoute, roleName, loadRoles,
     addGPARow, updateGPAPreview, gpaSetMode, gpaExcelPick, gpaExcelApply, gpaExcelClear, gpaSelectSection, gpaSelectProgram, gpaAddTerm, gpaRemoveTerm, gpaTermChange, gpaDraftChange, gpaCommitCourse, gpaRemoveCourse, gpaAddAcademicYear, gpaRemoveAcademicYear,

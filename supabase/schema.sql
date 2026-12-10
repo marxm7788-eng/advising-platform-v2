@@ -169,6 +169,7 @@ create table if not exists public.service_requests (
   email text,
   year text,
   services jsonb not null default '[]'::jsonb,
+  survey jsonb default null,
   details text not null default '',
   status text not null default 'new',
   reply text not null default '',

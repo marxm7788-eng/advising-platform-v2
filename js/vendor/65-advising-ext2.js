@@ -117,11 +117,22 @@
     toast('تم إنشاء الحساب: ' + username); renderFaculty();
   }
   function coordinatorsHtml() {
+    /* Round 6 (د): كانت البطاقات تبدو فارغة (الاسم والقسم فقط)؛ أُضيفت
+       الصفة وبيانات التواصل والساعات المكتبية عند توفرها. */
     const rows = readF().filter(r => r.unitRole === 'coordinator');
-    if (!rows.length) return '<div class="text-muted text-sm">لا يوجد منسقون مسجلون</div>';
     const mgr = readF().filter(r => r.unitRole === 'manager');
-    return mgr.map(m => `<div class="list-item" style="cursor:default"><div><b>${esc(displayName(m))}</b><div class="text-xs text-muted">مدير وحدة الإرشاد الأكاديمي${m.contact ? ' · ' + esc(m.contact) : ''}</div></div></div>`).join('') +
-      rows.map(c => { const d = ((window.FOS_SEED && FOS_SEED.departments) || []).find(x => x.id === c.deptKey); return `<div class="list-item" style="cursor:default"><div><b>${esc(displayName(c))}</b><div class="text-xs text-muted">${esc(d ? d.nameAr : c.department || '')}${c.contact ? ' · ' + esc(c.contact) : ''}${c.phone ? ' · ' + esc(c.phone) : ''}</div></div></div>`; }).join('');
+    if (!rows.length && !mgr.length) return '<div class="text-muted text-sm">لا يوجد منسقون مسجلون</div>';
+    const card = (m, roleLabel) => {
+      const d = ((window.FOS_SEED && FOS_SEED.departments) || []).find(x => x.id === m.deptKey);
+      const bits = [];
+      if (d) bits.push(d.nameAr); else if (m.department) bits.push(m.department);
+      if (m.contact) bits.push(m.contact);
+      if (m.phone) bits.push(m.phone);
+      if (m.email) bits.push(m.email);
+      const hours = hoursText(m);
+      return `<div class="list-item" style="cursor:default"><div><b>${esc(displayName(m))}</b><div class="text-xs text-muted">${esc(roleLabel)}${bits.length ? ' · ' + bits.map(esc).join(' · ') : ''}</div>${hours ? `<div class="text-xs text-muted"><i class="fas fa-clock"></i> ${hours}</div>` : '<div class="text-xs text-muted"><i class="fas fa-clock"></i> الساعات المكتبية غير مسجلة</div>'}</div></div>`;
+    };
+    return mgr.map(m => card(m, 'مدير وحدة الإرشاد الأكاديمي')).join('') + rows.map(c => card(c, 'منسق الإرشاد بالقسم')).join('');
   }
   function showOfficeHours() {
     ensureFaculty().then(rows => {

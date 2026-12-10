@@ -188,7 +188,10 @@
       createdAt: r.created_at,
       updatedAt: r.updated_at || r.created_at,
       history: [],
-      talent: (r.request_metadata && r.request_metadata.talent) || null
+      talent: (r.request_metadata && r.request_metadata.talent) || null,
+      /* Round 6: خطوات تم تجاوزها بموافقة جهة أعلى (محفوظة في request_metadata) */
+      skipped: (r.request_metadata && r.request_metadata.skipped) || [],
+      requestMetadata: r.request_metadata || null
     };
   }
 
@@ -233,7 +236,8 @@
         dropCourses: req.dropCourses || [],
         addCourses: req.addCourses || [],
         academicRequest: req.academicRequest || null,
-        talent: req.talent || null
+        talent: req.talent || null,
+        skipped: req.skipped || []
       },
       transcript_path: req.transcript?.data || null,
       transcript_name: req.transcript?.name || null,
@@ -254,7 +258,7 @@
     return { ok: true };
   }
 
-  async function updateApplication(id, patch, historyEntry) {
+  async function updateApplication(id, patch, historyEntry, extraHistory) {
     if (!online) return { ok: false };
     const row = {};
     if (patch.status !== undefined) row.status = patch.status;
@@ -263,17 +267,83 @@
     row.updated_at = new Date().toISOString();
     const { error } = await client.from('applications').update(row).eq('id', id);
     if (error) return { ok: false, error: error.message };
-    if (historyEntry) {
+    const entries = [];
+    if (historyEntry) entries.push(historyEntry);
+    if (Array.isArray(extraHistory)) entries.push(...extraHistory);
+    for (const h of entries) {
       await client.from('application_history').insert({
         application_id: id,
-        step_key: historyEntry.step,
-        actor_name: historyEntry.by,
-        actor_role: historyEntry.role,
-        action: historyEntry.action,
-        note: historyEntry.note || ''
+        step_key: h.step,
+        actor_name: h.by,
+        actor_role: h.role,
+        action: h.action,
+        note: h.note || ''
       });
     }
     return { ok: true };
+  }
+
+  /* Round 6: قراءة طلب واحد من Supabase (للمتابعة الموحدة) — مطابقة غير حساسة لحالة الأحرف */
+  async function getApplication(id) {
+    if (!online) return null;
+    const want = String(id || '').trim();
+    if (!want) return null;
+    let { data } = await client.from('applications').select('*').eq('id', want).maybeSingle();
+    if (!data) {
+      const escLike = want.replace(/[%_\\]/g, m => '\\' + m);
+      const r = await client.from('applications').select('*').ilike('id', escLike).maybeSingle();
+      data = r.data || null;
+    }
+    return data ? mapApp(data) : null;
+  }
+
+  /* Round 6: إضافة صفوف سجل إضافية (مثل خطوات تم تجاوزها بموافقة جهة أعلى) */
+  async function addHistory(applicationId, entries) {
+    if (!online || !Array.isArray(entries) || !entries.length) return { ok: false };
+    for (const h of entries) {
+      await client.from('application_history').insert({
+        application_id: applicationId,
+        step_key: h.step,
+        actor_name: h.by,
+        actor_role: h.role,
+        action: h.action,
+        note: h.note || ''
+      });
+    }
+    return { ok: true };
+  }
+
+  /* Round 6: مزامنة ملف المستخدم الحالي في جدول profiles حتى ترتبط طلباته
+     بصف حقيقي في قاعدة البيانات. لا يلمس كلمة المرور إطلاقاً (تبقى كما هي
+     عند التحديث، وتبقى فارغة عند إنشاء حساب تجريبي بلا كلمة مرور).
+     عند تعارض مفتاح أجنبي (قسم/برنامج غير موجود في جداول المرجع) يعيد
+     المحاولة من غير قسم/برنامج بدلاً من الفشل. */
+  async function syncProfile(u) {
+    if (!online || !u || !u.username) return { ok: false, error: 'offline' };
+    const isStudent = u.role === 'student';
+    const row = {
+      username: u.username,
+      full_name: u.name || u.full_name || u.username,
+      role: u.role,
+      student_code: isStudent ? (u.code || u.username) : null,
+      level: u.level || null,
+      program_id: u.program || null,
+      dept_id: u.dept || null,
+      phone: u.phone || null,
+      email: u.email || null,
+      advisor_username: u.advisor || null,
+      gpa: (u.gpa === null || u.gpa === undefined || u.gpa === '') ? null : Number(u.gpa),
+      completed_hours: Number.isFinite(Number(u.completedHours)) ? Number(u.completedHours) : 0,
+      is_active: u.is_active !== false
+    };
+    let { data, error } = await client.from('profiles').upsert(row, { onConflict: 'username' }).select().single();
+    if (error && /foreign key|violates/i.test(error.message || '')) {
+      row.program_id = null; row.dept_id = null;
+      const r2 = await client.from('profiles').upsert(row, { onConflict: 'username' }).select().single();
+      data = r2.data; error = r2.error;
+    }
+    if (error) { console.warn('syncProfile failed', error); return { ok: false, error: error.message }; }
+    return { ok: true, user: data ? mapProfile(data) : null };
   }
 
 
@@ -288,7 +358,8 @@
       services: r.services || [], details: r.details || '',
       status: r.status, reply: r.reply || '',
       createdAt: r.created_at, updatedAt: r.updated_at || r.created_at,
-      createdBy: r.created_by || ''
+      createdBy: r.created_by || '',
+      survey: r.survey || null
     };
   }
   async function listServiceRequests(filters = {}) {
@@ -309,9 +380,16 @@
       no: r.no || null, phone: r.phone || null, email: r.email || null, year: r.year || null,
       services: r.services || [], details: r.details || '',
       status: r.status || 'new', reply: r.reply || '',
-      created_by: r.createdBy || null
+      created_by: r.createdBy || null,
+      survey: r.survey || null
     };
-    const { error } = await client.from('service_requests').insert(row);
+    let { error } = await client.from('service_requests').insert(row);
+    if (error && /survey/i.test(error.message || '')) {
+      /* عمود survey غير موجود بعد في قاعدة البيانات الحية — أعد المحاولة من دونه */
+      delete row.survey;
+      const r2 = await client.from('service_requests').insert(row);
+      error = r2.error;
+    }
     if (error) return { ok: false, error: error.message };
     return { ok: true };
   }
@@ -469,6 +547,7 @@
     init, isOnline: () => online,
     login, registerStudent, loadGrades, verifyPassword, createUser,
     listApplications, loadHistory, createApplication, updateApplication,
+    getApplication, addHistory, syncProfile,
     listServiceRequests, createServiceRequest, updateServiceRequest,
     getPeriods, setPeriod, getAssignments, setAssignment, updateStudentAcademic, updateStudentImport,
     listStudents, listUsers,

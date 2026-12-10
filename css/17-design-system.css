@@ -495,13 +495,9 @@ body {
   padding: 1.15rem .8rem; text-align: center; cursor: pointer;
   transition: transform .35s cubic-bezier(.2,.8,.2,1), box-shadow .35s ease, border-color .35s ease, background .35s ease;
   color: var(--text); text-decoration: none; box-shadow: 0 5px 18px rgba(15,35,60,.045);
-  animation: qaReveal .65s both;
+  /* Round 6 (و): أُزيلت حركة الظهور التدريجي — كانت تُعاد عند كل إعادة رسم
+     فتبدو الكروت باهتة لحظياً عند كل تحميل. */
 }
-.qa-tile:nth-child(1) { animation-delay: .04s; }
-.qa-tile:nth-child(2) { animation-delay: .10s; }
-.qa-tile:nth-child(3) { animation-delay: .16s; }
-.qa-tile:nth-child(4) { animation-delay: .22s; }
-.qa-tile:nth-child(5) { animation-delay: .28s; }
 .qa-tile::before { content: ""; position: absolute; width: 150px; height: 150px; border-radius: 50%; top: -95px; left: -60px; background: rgba(20,184,166,.08); z-index: -1; transition: transform .5s ease; }
 .qa-tile:hover { border-color: rgba(13,148,136,.55); box-shadow: 0 15px 30px rgba(15,45,70,.11), 0 0 0 3px rgba(13,148,136,.07); transform: translateY(-6px); background: #fff; }
 .qa-tile:hover::before { transform: scale(1.8); }
@@ -517,7 +513,6 @@ body {
 .dash-hero .meta { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; margin-top: .45rem; }
 .dash-meta-chip { display: inline-flex; align-items: center; gap: .4rem; padding: .35rem .65rem; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.09); border-radius: 999px; font-size: .8rem; }
 .dash-meta-chip i { color: #5eead4; }
-.stats-grid .stat-card { animation: qaReveal .65s both; }
 .stats-grid .stat-card:nth-child(2) { animation-delay: .06s; }
 .stats-grid .stat-card:nth-child(3) { animation-delay: .12s; }
 .stats-grid .stat-card:nth-child(4) { animation-delay: .18s; }

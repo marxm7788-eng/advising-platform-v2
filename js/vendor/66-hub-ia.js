@@ -178,6 +178,37 @@
     refreshNavCount();
   }
 
+  async function refreshServerCounts() {
+    /* Round 6: عدّادات تبويبات الموظفين من قاعدة البيانات في وضع الخادم —
+       العدّادات المحلية تكون صفراً هناك فتخفي الطلبات المعلّقة. */
+    if (!(window.DB && DB.isOnline && DB.isOnline())) return;
+    try {
+      const [adv, svc] = await Promise.all([DB.listApplications({}), DB.listServiceRequests({})]);
+      const setTab = (view, n) => {
+        const btn = document.querySelector('[data-hub-tab="' + view + '"]');
+        if (!btn) return;
+        let badge = btn.querySelector('.hub-tab-count');
+        if (n) {
+          if (!badge) { badge = document.createElement('span'); badge.className = 'hub-tab-count'; btn.appendChild(badge); }
+          badge.textContent = n;
+        } else if (badge) badge.remove();
+      };
+      const openN = adv.filter(r => ['executed', 'rejected', 'cancelled'].indexOf(r.status) === -1).length;
+      const newN = svc.filter(r => r.status === 'new').length;
+      setTab('staff-inbox', openN);
+      setTab('ss-desk', newN);
+      const item = document.querySelector('.nav-item[data-view="hub-requests"]');
+      if (item && role() !== 'student') {
+        const n = openN + newN;
+        let badge = item.querySelector('.nav-count');
+        if (n) {
+          if (!badge) { badge = document.createElement('span'); badge.className = 'nav-count'; item.appendChild(badge); }
+          badge.textContent = n;
+        } else if (badge) badge.remove();
+      }
+    } catch (_) { /* تجاهل — تبقى العدّادات المحلية */ }
+  }
+
   function refreshNavCount() {
     const item = document.querySelector('.nav-item[data-view="hub-requests"]');
     if (!item || isStudent()) return;
@@ -232,6 +263,7 @@
     activate(key, viewId);
     markNav('hub-' + key);
     refreshCounts(key);
+    refreshServerCounts();
     if (viewId === 'requests-all') renderUnified();
   }
 
@@ -246,13 +278,31 @@
   let unifiedFilter = 'all';
   let unifiedDept = 'all';
   let unifiedProgram = 'all';
-  function renderUnified() {
+  async function renderUnified() {
     const root = byId('unified-requests-root');
     if (!root) return;
     const u = user() || {};
     const code = String(u.code || u.username || '');
-    const mine = advising().filter(r => String(r.studentCode || '') === code || String(r.studentUsername || '') === (u.username || ''));
-    const svc = readSS().filter(r => (r.createdBy && r.createdBy === u.username) || (code && String(r.no || '') === code));
+    let mine = advising().filter(r => String(r.studentCode || '') === code || String(r.studentUsername || '') === (u.username || ''));
+    let svc = readSS().filter(r => (r.createdBy && r.createdBy === u.username) || (code && String(r.no || '') === code));
+    /* Round 6: في وضع Supabase تُقرأ الطلبات من قاعدة البيانات — كانت القائمة
+       تقرأ التخزين المحلي فقط، فلا يظهر ما قُدّم من جهاز آخر. طلبات العرض
+       المحلية (isDemoSeed) لا تُعرض في وضع الخادم حتى لا تحجب البيانات الحقيقية. */
+    if (window.DB && DB.isOnline && DB.isOnline()) {
+      root.innerHTML = '<div class="empty">جاري تحميل طلباتك...</div>';
+      try {
+        const [dbAdv, dbSvcByUser, dbSvcByCode] = await Promise.all([
+          DB.listApplications({ studentCode: code }),
+          DB.listServiceRequests({ createdBy: u.username || code }),
+          (code && code !== (u.username || '')) ? DB.listServiceRequests({ createdBy: code }) : Promise.resolve([])
+        ]);
+        const dbAdvIds = new Set(dbAdv.map(r => r.id));
+        mine = dbAdv.concat(mine.filter(r => !r.isDemoSeed && !dbAdvIds.has(r.id)));
+        const dbSvc = dbSvcByUser.concat(dbSvcByCode);
+        const dbSvcIds = new Set(dbSvc.map(r => r.id));
+        svc = dbSvc.concat(svc.filter(r => !r.isDemoSeed && !dbSvcIds.has(r.id)));
+      } catch (_) { /* يبقى المعروض المحلي كاحتياطي عند تعذر الاتصال */ }
+    }
     const rows = [];
     mine.forEach(r => {
       const st = (App().statusInfo && App().statusInfo(r)) || {};
