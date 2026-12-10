@@ -1,11 +1,8 @@
 /* v2 — إعدادات التشغيل (Round 5: Supabase التجريبية).
-   الوضع المحلي هو الافتراضي: اترك القيمتين فارغتين وستعمل المنصة
-   داخل المتصفح فقط كما كانت.
-   لتفعيل قاعدة البيانات السحابية التجريبية (Supabase):
-   1) أنشئ مشروعاً مجانياً في https://supabase.com/dashboard
-   2) من Project Settings ← API انسخ Project URL و anon public key
-   3) ضع القيمتين هنا واحفظ الملف — لا تضع هنا أبداً مفتاح service_role
-      (مفتاح service_role يتجاوز كل الصلاحيات ولا يُوضع في الواجهة أبداً). */
+   قاعدة البيانات السحابية التجريبية مفعّلة الآن (مشروع advising-platform-v2).
+   المفتاح هنا هو anon public key فقط — لا تضع هنا أبداً مفتاح service_role
+   (مفتاح service_role يتجاوز كل الصلاحيات ولا يُوضع في الواجهة أبداً).
+   لإيقاف الوضع السحابي والعودة للوضع المحلي: اترك القيمتين فارغتين. */
 window.FOS_BACKEND_URL = '';
-window.SUPABASE_URL = '';
-window.SUPABASE_ANON_KEY = '';
+window.SUPABASE_URL = 'https://ynfdehqyywfilsnrbjmc.supabase.co';
+window.SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InluZmRlaHF5eXdmaWxzbnJiam1jIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MzY5NDQsImV4cCI6MjExMjUxMjk0NH0.6TPgPhzrrcrW3gV3_xPcEF8Ir734fk5cQxgetl-g3Ss';
