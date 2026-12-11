@@ -400,7 +400,7 @@
     await setUserPassword(adminUser, p1);
     users.unshift(adminUser);
     save('users', users);
-    if (window.DB && DB.isOnline()) DB.syncProfile(adminUser).catch(() => {});
+    if (window.DB && DB.ready) DB.ready().then(ok => { if (ok && DB.syncProfile) DB.syncProfile(adminUser).catch(() => {}); });
     document.getElementById('setup-pass').value = '';
     document.getElementById('setup-pass-confirm').value = '';
     updateAdminSetupUI();
@@ -727,7 +727,10 @@
   }
   function seedDemoRequests() {
     const st = ensureDemoStudent(); const adv = ensureDemoAdvisor();
-    const asg = load('assignments', {}); if (!asg[st.code]) { asg[st.code] = adv.id; save('assignments', asg); }
+    const asg = load('assignments', {}); let asgChanged = false;
+    Object.keys(asg).forEach(k => { if (asg[k] === adv.id) { asg[k] = adv.username; asgChanged = true; } });
+    if (!asg[st.code]) { asg[st.code] = adv.username; asgChanged = true; }
+    if (asgChanged) save('assignments', asg);
     const reqs = load('requests', []);
     if (!reqs.some(r => r.isDemoSeed)) {
       const now = new Date().toISOString();
@@ -746,11 +749,11 @@
       if (kind === 'advisor') {
         const adv = ensureDemoAdvisor(); seedDemoRequests();
         currentUser = saveSession(adv);
-        if (window.DB && DB.isOnline()) DB.syncProfile(currentUser).catch(() => {});
+        if (window.DB && DB.ready) DB.ready().then(ok => { if (ok && DB.syncProfile) DB.syncProfile(currentUser).catch(() => {}); });
       } else {
         const st = ensureDemoStudent(); ensureDemoAdvisor(); seedDemoRequests();
         currentUser = saveSession(st);
-        if (window.DB && DB.isOnline()) DB.syncProfile(currentUser).catch(() => {});
+        if (window.DB && DB.ready) DB.ready().then(ok => { if (ok && DB.syncProfile) DB.syncProfile(currentUser).catch(() => {}); });
       }
       toast('تم الدخول بالحساب التجريبي');
       showGreeting('hi', (currentUser && currentUser.name) || '');
@@ -862,6 +865,8 @@
     updateNotifBadge();
     const home = defaultView();
     navigate(home);
+    updateDbStatusChip();
+    if (window.DB && DB.ready) DB.ready().then(ok => { if (ok && DB.syncProfile) DB.syncProfile(currentUser).catch(() => {}); updateDbStatusChip(); });
     armIdleTimer();
     window.PortalShell?.updateEnvironment();
     // طلب إذن الإشعارات مرة واحدة بهدوء (لا يُزعج إن رُفض)
@@ -3546,7 +3551,7 @@ ${coverPage}${pages}
       status: 'pending_advisor',
       currentStep: 0,
       history: [{ step: 'submit', by: cu.name || 'الطالب', role: 'student', action: 'submit', note: '', at: new Date().toISOString() }],
-      advisorUsername: cu.advisor || load('assignments', {})[cu.code] || null
+      advisorUsername: resolveAdvisorUsername(cu)
     };
     const btn = document.getElementById('ad-submit-final');
     if (btn) { btn.disabled = true; btn.classList.add('is-loading'); }
@@ -3554,7 +3559,7 @@ ${coverPage}${pages}
       if (window.DB && DB.isOnline()) {
         const res = await DB.createApplication(req);
         if (!res || !res.ok) { toast((res && res.error) || 'تعذر حفظ الطلب على الخادم', 'err'); return; }
-        await notifyRoute(req, `طلب حذف أو إضافة مقررات جديد من ${req.studentName}: ${req.id}`, { title: 'طلب جديد', type: 'info' });
+        notifyRouteSafe(req, `طلب حذف أو إضافة مقررات جديد من ${req.studentName}: ${req.id}`, { title: 'طلب جديد', type: 'info' });
       } else {
         // Persist the actual attachment in IndexedDB and keep only its metadata in localStorage.
         if (Array.isArray(req.transcripts) && req.transcripts.length) {
@@ -3568,7 +3573,7 @@ ${coverPage}${pages}
         const requests = load('requests', []);
         requests.unshift(req);
         save('requests', requests);
-        await notifyRoute(req, `طلب حذف أو إضافة مقررات جديد من ${req.studentName}: ${req.id}`, { title: 'طلب جديد', type: 'info' });
+        notifyRouteSafe(req, `طلب حذف أو إضافة مقررات جديد من ${req.studentName}: ${req.id}`, { title: 'طلب جديد', type: 'info' });
       }
       try {
         const compactReq = Object.assign({}, req);
@@ -3888,8 +3893,8 @@ ${coverPage}${pages}
   function academicRequestRemoveRow(id){academicRequestRows=academicRequestRows.filter(r=>r.id!==id);const tr=document.querySelector(`#ar-course-rows tr[data-row-id="${id}"]`);if(tr)tr.remove();document.querySelectorAll('#ar-course-rows tr').forEach((tr,i)=>tr.cells[0].textContent=String(i+1));academicRequestUpdateTotals();}
   function academicRequestUpdateTotals(){const total=academicRequestRows.reduce((n,r)=>n+Number(r.hours||0),0);const el=document.getElementById('ar-total-hours');if(el)el.textContent='إجمالي الساعات: '+total;academicRequestSaveDraft();}
   function academicRequestBuildReview(){const d=academicRequestStudentData();const def=academicRequestDefinitions[currentFormType];const total=academicRequestRows.reduce((n,r)=>n+Number(r.hours||0),0);const rows=academicRequestRows.map((r,i)=>`<tr><td>${i+1}</td><td>${arEsc(r.name)}</td><td>${arEsc(r.code)}</td><td>${r.hours}</td>${currentFormType==='concurrent'?`<td>${arEsc(r.prerequisites||'—')}</td><td>تحتاج إلى مراجعة</td>`:''}</tr>`).join('');const kind=document.getElementById('ar-increase-kind');const more=currentFormType==='increase'?`<p><b>نوع الزيادة:</b> ${arEsc(kind?.selectedOptions[0]?.textContent||'—')}</p>`:currentFormType==='gpa'?`<p><b>الحد الأقصى:</b> 12 ساعة معتمدة — <b>المختار:</b> ${total} ساعة</p>`:'';const box=document.getElementById('ar-review-summary');if(box)box.innerHTML=`<div class="ad-review-card"><h4>بيانات الطالب</h4><p><b>الاسم:</b> ${arEsc(d.name)}　 <b>الكود:</b> ${arEsc(d.code)}</p><p><b>المستوى:</b> ${arEsc(document.getElementById('ar-level')?.value)}　 <b>البرنامج:</b> ${arEsc(d.program||'غير متاح')}</p><p><b>العام:</b> ${arEsc(document.getElementById('ar-year')?.value)}　 <b>الفصل:</b> ${arEsc(document.getElementById('ar-semester')?.value)}</p>${more}<h4 class="mt-3">المقررات</h4><div class="table-responsive"><table class="data"><thead><tr><th>#</th><th>المقرر</th><th>الكود</th><th>الساعات</th>${currentFormType==='concurrent'?'<th>المتطلب السابق</th><th>الحالة</th>':''}</tr></thead><tbody>${rows}</tbody></table></div><p><b>إجمالي الساعات المختارة:</b> ${total}</p><p><b>ملاحظات الطالب:</b> ${arEsc(document.getElementById('ar-student-notes')?.value||'—')}</p><p class="text-muted text-xs">سيُرسل الطلب إلى مسار المراجعة الحالي. لم يتم تنفيذ التسجيل الأكاديمي بهذه الخطوة.</p></div>`;}
-  async function academicRequestSubmit(){if(!currentUser||currentUser.role!=='student')return toast('لا تملك صلاحية تقديم هذا الطلب','err');if(!document.getElementById('ar-final-confirm')?.checked)return toast('يرجى تأكيد الإقرار قبل الإرسال','err');const btn=document.getElementById('ar-submit');if(btn){btn.disabled=true;btn.classList.add('is-loading');}const d=academicRequestStudentData();const def=academicRequestDefinitions[currentFormType];const now=new Date().toISOString();const kind=document.getElementById('ar-increase-kind')?.value||null;const total=academicRequestRows.reduce((n,r)=>n+Number(r.hours||0),0);const notes=(document.getElementById('ar-student-notes')?.value||'').trim();const courses=academicRequestRows.map(r=>({name:r.name.trim(),code:r.code.trim(),hours:Number(r.hours),prerequisites:r.prerequisites||'',action:'register',academicChecks:r.checks}));const req={id:'REQ-'+Date.now(),type:currentFormType,formTitle:def.title,studentName:d.name,studentCode:d.code,level:document.getElementById('ar-level').value,program:d.program,dept:(deptOfUser(currentUser).id || deptOfProgram(d.program).id),deptName:(deptOfUser(currentUser).nameAr || deptOfProgram(d.program).nameAr),year:document.getElementById('ar-year').value,semester:document.getElementById('ar-semester').value,phone:d.phone,completedHours:d.completedHours,registeredHours:d.registeredHours,courses,studentNotes:[notes,`إجمالي الساعات المطلوبة: ${total}`,kind?`نوع زيادة العبء: ${kind}`:''].filter(Boolean).join('\n'),academicRequest:{kind,totalHours:total,gpa:d.gpa,completedHours:d.completedHours,registeredHours:d.registeredHours,eligibilityReview:(d.gpa===null||d.completedHours===null||d.registeredHours===null)?'needs_review':'review_required',prerequisitesReview:'needs_review',conflictReview:'needs_review',concurrencyReview:'needs_review',sectionStatusReview:'needs_review',studentDeclaration:true,submittedAt:now,advisorRecommendation:null,reviewNotes:[],executionDate:null},declarationAccepted:true,createdAt:now,status:'pending_advisor',currentStep:0,history:[{step:'submit',by:d.name||'الطالب',role:'student',action:'submit',note:notes,at:now}],advisorUsername:d.code?(currentUser.advisor||load('assignments',{})[d.code]||null):null};
-    try{if(window.DB&&DB.isOnline()){const res=await DB.createApplication(req);if(!res||!res.ok)throw new Error(res?.error||'تعذر حفظ الطلب على الخادم');await notifyRoute(req,`طلب جديد: ${req.formTitle} — ${req.studentName}`,{title:'طلب أكاديمي جديد',type:'info'});}else{const requests=load('requests',[]);requests.unshift(req);save('requests',requests);await notifyRoute(req,`طلب جديد: ${req.formTitle} — ${req.studentName}`,{title:'طلب أكاديمي جديد',type:'info'});}const root=document.getElementById('view-form-fill');root.innerHTML=`<div class="ad-success-card"><div class="ad-success-mark"><i class="fas fa-check"></i></div><div class="fw-extrabold">تم إرسال الطلب للمراجعة</div><p>تم حفظ طلبك وإرساله إلى مسار المراجعة. لم يتم تسجيل المقررات أو تغيير العبء أو المعدل الأكاديمي تلقائيًا.</p><div class="ad-reference"><small>الرقم المرجعي للطلب</small><strong>${arEsc(req.id)}</strong></div><div class="flex gap-2 justify-center flex-wrap"><button type="button" class="btn btn-primary" onclick="App.navigate('my-requests')">متابعة طلباتي</button><button type="button" class="btn btn-outline" onclick="App.navigate('forms-list')">العودة للنماذج</button></div></div>`;toast('تم تقديم الطلب بنجاح — '+req.id);academicRequestClearDraft();}catch(err){console.error(err);toast(err.message||'حدث خطأ أثناء حفظ الطلب','err');if(btn){btn.disabled=false;btn.classList.remove('is-loading');}}
+  async function academicRequestSubmit(){if(!currentUser||currentUser.role!=='student')return toast('لا تملك صلاحية تقديم هذا الطلب','err');if(!document.getElementById('ar-final-confirm')?.checked)return toast('يرجى تأكيد الإقرار قبل الإرسال','err');const btn=document.getElementById('ar-submit');if(btn){btn.disabled=true;btn.classList.add('is-loading');}const d=academicRequestStudentData();const def=academicRequestDefinitions[currentFormType];const now=new Date().toISOString();const kind=document.getElementById('ar-increase-kind')?.value||null;const total=academicRequestRows.reduce((n,r)=>n+Number(r.hours||0),0);const notes=(document.getElementById('ar-student-notes')?.value||'').trim();const courses=academicRequestRows.map(r=>({name:r.name.trim(),code:r.code.trim(),hours:Number(r.hours),prerequisites:r.prerequisites||'',action:'register',academicChecks:r.checks}));const req={id:'REQ-'+Date.now(),type:currentFormType,formTitle:def.title,studentName:d.name,studentCode:d.code,level:document.getElementById('ar-level').value,program:d.program,dept:(deptOfUser(currentUser).id || deptOfProgram(d.program).id),deptName:(deptOfUser(currentUser).nameAr || deptOfProgram(d.program).nameAr),year:document.getElementById('ar-year').value,semester:document.getElementById('ar-semester').value,phone:d.phone,completedHours:d.completedHours,registeredHours:d.registeredHours,courses,studentNotes:[notes,`إجمالي الساعات المطلوبة: ${total}`,kind?`نوع زيادة العبء: ${kind}`:''].filter(Boolean).join('\n'),academicRequest:{kind,totalHours:total,gpa:d.gpa,completedHours:d.completedHours,registeredHours:d.registeredHours,eligibilityReview:(d.gpa===null||d.completedHours===null||d.registeredHours===null)?'needs_review':'review_required',prerequisitesReview:'needs_review',conflictReview:'needs_review',concurrencyReview:'needs_review',sectionStatusReview:'needs_review',studentDeclaration:true,submittedAt:now,advisorRecommendation:null,reviewNotes:[],executionDate:null},declarationAccepted:true,createdAt:now,status:'pending_advisor',currentStep:0,history:[{step:'submit',by:d.name||'الطالب',role:'student',action:'submit',note:notes,at:now}],advisorUsername:d.code?resolveAdvisorUsername(currentUser):null};
+    try{if(window.DB&&DB.isOnline()){const res=await DB.createApplication(req);if(!res||!res.ok)throw new Error(res?.error||'تعذر حفظ الطلب على الخادم');notifyRouteSafe(req,`طلب جديد: ${req.formTitle} — ${req.studentName}`,{title:'طلب أكاديمي جديد',type:'info'});}else{const requests=load('requests',[]);requests.unshift(req);save('requests',requests);notifyRouteSafe(req,`طلب جديد: ${req.formTitle} — ${req.studentName}`,{title:'طلب أكاديمي جديد',type:'info'});}const root=document.getElementById('view-form-fill');root.innerHTML=`<div class="ad-success-card"><div class="ad-success-mark"><i class="fas fa-check"></i></div><div class="fw-extrabold">تم إرسال الطلب للمراجعة</div><p>تم حفظ طلبك وإرساله إلى مسار المراجعة. لم يتم تسجيل المقررات أو تغيير العبء أو المعدل الأكاديمي تلقائيًا.</p><div class="ad-reference"><small>الرقم المرجعي للطلب</small><strong>${arEsc(req.id)}</strong></div><div class="flex gap-2 justify-center flex-wrap"><button type="button" class="btn btn-primary" onclick="App.navigate('my-requests')">متابعة طلباتي</button><button type="button" class="btn btn-outline" onclick="App.navigate('forms-list')">العودة للنماذج</button></div></div>`;toast('تم تقديم الطلب بنجاح — '+req.id);academicRequestClearDraft();}catch(err){console.error(err);toast(err.message||'حدث خطأ أثناء حفظ الطلب','err');if(btn){btn.disabled=false;btn.classList.remove('is-loading');}}
   }
 
   function openForm(type) {
@@ -4071,7 +4076,7 @@ ${coverPage}${pages}
       status: 'pending_advisor',
       currentStep: 0,
       history: [{ step: 'submit', by: currentUser.name, role: 'student', action: 'submit', note: fd.get('studentNotes') || '', at: new Date().toISOString() }],
-      advisorUsername: currentUser.advisor || load('assignments', {})[currentUser.code] || null
+      advisorUsername: resolveAdvisorUsername(currentUser)
     };
     /* Round 6: منع الضغط المزدوج + تأكيد واضح برقم الطلب (كان الإرسال بلا أي
        رد فعل فينجح الحفظ في الخادم بينما يظن الطالب أنه لم يُرسل فيضغط مجدداً) */
@@ -4081,12 +4086,12 @@ ${coverPage}${pages}
       if (window.DB && DB.isOnline()) {
         const res = await DB.createApplication(req);
         if (!res.ok) throw new Error(res.error || 'تعذر حفظ الطلب على الخادم');
-        await notifyRoute(req, `طلب جديد من ${req.studentName}: ${req.formTitle}`, { title: 'طلب جديد', type: 'info' });
+        notifyRouteSafe(req, `طلب جديد من ${req.studentName}: ${req.formTitle}`, { title: 'طلب جديد', type: 'info' });
       } else {
         const requests = load('requests', []);
         requests.unshift(req);
         save('requests', requests);
-        await notifyRoute(req, `طلب جديد من ${req.studentName}: ${req.formTitle}`, { title: 'طلب جديد', type: 'info' });
+        notifyRouteSafe(req, `طلب جديد من ${req.studentName}: ${req.formTitle}`, { title: 'طلب جديد', type: 'info' });
       }
       const formRoot = document.getElementById('view-form-fill');
       if (formRoot) formRoot.innerHTML = `<div class="ad-success-card"><div class="ad-success-mark"><i class="fas fa-check"></i></div><div class="fw-extrabold">تم إرسال الطلب للمراجعة</div><p>تم حفظ طلبك وإرساله إلى مسار المراجعة. لم يتم تنفيذ أي تغيير أكاديمي بهذه الخطوة.</p><div class="ad-reference"><small>الرقم المرجعي للطلب</small><strong>${arEsc(req.id)}</strong></div><div class="flex gap-2 justify-center flex-wrap"><button type="button" class="btn btn-primary" onclick="App.navigate('my-requests')">متابعة طلباتي</button><button type="button" class="btn btn-outline" onclick="App.navigate('forms-list')">العودة للنماذج</button></div></div>`;
@@ -4185,6 +4190,15 @@ ${coverPage}${pages}
     }
   }
 
+  /* Round 7: إشعارات مسار المراجعة بلا انتظار — مهلة 5 ثوانٍ ثم تُهمل بصمت،
+     فلا يعلّق إشعارٌ تأكيدَ التقديم للطالب أبداً. */
+  function notifyRouteSafe(req, text, opts) {
+    try {
+      const p = Promise.resolve(notifyRoute(req, text, opts));
+      const t = new Promise(resolve => setTimeout(resolve, 5000));
+      Promise.race([p, t]).catch(() => {});
+    } catch (_) {}
+  }
   async function notifyRoute(req, text, opts) {
     /* Round 6: كان هذا السطر يستدعي نفس الدالة بلا نهاية عند وجود مرشد مسند،
        فينهار الإرسال بعد حفظ الطلب في قاعدة البيانات وقبل أي تأكيد — سبب
@@ -4253,6 +4267,25 @@ ${coverPage}${pages}
     return load('notifications', []).filter(n => keys.includes(String(n.to)));
   }
 
+  /* Round 7: شارة حالة الاتصال — ظاهرة دائماً في الشريط العلوي فلا يلتبس
+     الوضع المحلي بوضع قاعدة البيانات أبداً. */
+  function updateDbStatusChip() {
+    const el = document.getElementById('db-status-chip');
+    if (!el) return;
+    const online = !!(window.DB && DB.isOnline && DB.isOnline());
+    const configured = !!(window.SUPABASE_URL || window.FOS_BACKEND_URL);
+    el.hidden = false;
+    if (online) {
+      el.textContent = 'متصل بقاعدة البيانات';
+      el.className = 'db-status-chip online';
+    } else if (configured) {
+      el.textContent = 'تعذر الاتصال بقاعدة البيانات — وضع محلي';
+      el.className = 'db-status-chip offline';
+    } else {
+      el.textContent = 'وضع محلي';
+      el.className = 'db-status-chip local';
+    }
+  }
   function updateNotifBadge() {
     const badge = document.getElementById('notif-badge');
     if (!badge) return;
@@ -4353,13 +4386,30 @@ ${coverPage}${pages}
     }).join('');
   }
 
+  /* Round 7: advisorUsername قد يكون اسم المستخدم (demo-advisor) أو المعرّف
+     الداخلي للحساب (u_demo_advisor) حسب مصدر الإسناد — يُقبل الاثنان عند
+     المطابقة، وإلا اختفت طلبات قاعدة البيانات من صندوق المرشد. */
+  function advisorMatches(r, u) {
+    if (!r || !r.advisorUsername) return true;
+    if (!u) return false;
+    return r.advisorUsername === u.username || r.advisorUsername === u.id;
+  }
+  /* Round 7: حلّ قيمة الإسناد المخزنة (اسم مستخدم أو معرّف داخلي) إلى اسم المستخدم */
+  function resolveAdvisorUsername(u) {
+    if (!u) return null;
+    if (u.advisor) return u.advisor;
+    const stored = load('assignments', {})[u.code];
+    if (!stored) return null;
+    const match = load('users', []).find(x => x.id === stored);
+    return match ? match.username : stored;
+  }
   function canAction(r) {
     if (r.status === 'rejected' || r.status === 'executed') return false;
     const step = S.workflow[r.currentStep];
     if (!step) return false;
     const me = wfLevel(currentUser.role);
     if (me < 0 || me < r.currentStep) return false;
-    if (currentUser.role === 'advisor') return !r.advisorUsername || r.advisorUsername === currentUser.username;
+    if (currentUser.role === 'advisor') return advisorMatches(r, currentUser);
     return true;
   }
 
@@ -5186,8 +5236,16 @@ ${coverPage}${pages}
 
   // ===== Init =====
   if (window.DB) {
-    /* Round 5: DB.init() قد يكون غير متزامن (تحميل Supabase SDK عند تفعيله). */
-    try { Promise.resolve(DB.init()).then(ok => console.log(ok ? 'Supabase متصل' : 'وضع محلي/غير متصل')).catch(() => console.log('وضع محلي/غير متصل')); } catch (_) { console.log('وضع محلي/غير متصل'); }
+    /* Round 5: DB.init() قد يكون غير متزامن (تحميل Supabase SDK عند تفعيله).
+       Round 7: بعد اكتمال الاتصال تُزامَن بيانات المستخدم الحالي وتُحدَّث
+       شارة حالة الاتصال — فلا يبقى أي مسار يقرأ محلياً بصمت في وضع الخادم. */
+    try {
+      Promise.resolve(DB.init()).then(ok => {
+        console.log(ok ? 'Supabase متصل' : 'وضع محلي/غير متصل');
+        updateDbStatusChip();
+        if (ok && currentUser && DB.syncProfile) DB.syncProfile(currentUser).catch(() => {});
+      }).catch(() => { console.log('وضع محلي/غير متصل'); updateDbStatusChip(); });
+    } catch (_) { console.log('وضع محلي/غير متصل'); }
   }
   initDB();
   if (window.FOS_MODE === 'local') ensureLocalDemoUsers();

@@ -604,3 +604,12 @@ html[data-theme="dark"] .sp-filters-head { border-color:rgba(148,163,184,.22); }
 html[data-theme="dark"] .gpa-excel-dropzone { background:rgba(59,130,246,.08); }
 html[data-theme="dark"] .gpa-excel-note, html[data-theme="dark"] .gpa-excel-dropzone span { color:var(--text-muted); }
 
+
+/* Round 7: شارة حالة الاتصال بقاعدة البيانات */
+.db-status-chip { display:inline-flex; align-items:center; gap:.35rem; font-size:.72rem; font-weight:700; border-radius:999px; padding:.2rem .65rem; margin-inline-start:.5rem; vertical-align:middle; white-space:nowrap; }
+.db-status-chip.online { background:rgba(16,185,129,.14); color:#047857; border:1px solid rgba(16,185,129,.4); }
+.db-status-chip.offline { background:rgba(220,38,38,.1); color:#b91c1c; border:1px solid rgba(220,38,38,.35); }
+.db-status-chip.local { background:rgba(100,116,139,.12); color:#475569; border:1px solid rgba(100,116,139,.3); }
+html[data-theme="dark"] .db-status-chip.online { color:#34d399; }
+html[data-theme="dark"] .db-status-chip.offline { color:#f87171; }
+html[data-theme="dark"] .db-status-chip.local { color:#94a3b8; }

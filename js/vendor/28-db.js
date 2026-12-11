@@ -8,6 +8,19 @@
   let client = null;
   let online = false;
   let readyPromise = null;
+  /* Round 7: أخطاء القراءة تُسجَّل حسب المصدر (لا تُبتلع بصمت) حتى تظهر
+     في الواجهة، وأي طلب لقاعدة البيانات له مهلة فلا يعلّق الواجهة أبداً. */
+  let readErrors = {};
+  const DB_TIMEOUT_MS = 10000;
+  function withTimeout(promise, label) {
+    let timer = null;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('انتهت مهلة الاتصال بقاعدة البيانات (' + label + ')')), DB_TIMEOUT_MS);
+    });
+    return Promise.race([Promise.resolve(promise).finally(() => { if (timer) clearTimeout(timer); }), timeout]);
+  }
+  function noteReadError(label, err) { readErrors[label] = err ? (err.message || String(err)) : 'خطأ غير معروف'; }
+  function clearReadError(label) { delete readErrors[label]; }
 
   /* Round 5: الوضع السحابي يُفعَّل من runtime-config.js (SUPABASE_URL + SUPABASE_ANON_KEY).
      بدون القيمتين يبقى الوضع المحلي كما كان. لا تُكتب هنا أي مفاتيح حقيقية. */
@@ -33,12 +46,13 @@
     }
     if (readyPromise) return readyPromise;
     readyPromise = loadSdk().then(ok => {
-      if (!ok) { console.warn('تعذر تحميل مكتبة Supabase — الوضع المحلي'); client = null; online = false; return false; }
+      if (!ok) { noteReadError('sdk', new Error('تعذر تحميل مكتبة Supabase')); console.warn('تعذر تحميل مكتبة Supabase — الوضع المحلي'); client = null; online = false; return false; }
       try {
         client = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
         online = true;
+        clearReadError('sdk');
         return true;
-      } catch (e) { console.warn('Supabase init failed', e); client = null; online = false; return false; }
+      } catch (e) { noteReadError('sdk', e); console.warn('Supabase init failed', e); client = null; online = false; return false; }
     });
     return readyPromise;
   }
@@ -159,8 +173,11 @@
     if (filters.studentCode) q = q.eq('student_code', filters.studentCode);
     if (filters.advisor) q = q.eq('advisor_username', filters.advisor);
     if (filters.status) q = q.eq('status', filters.status);
-    const { data, error } = await q;
-    if (error) { console.error(error); return []; }
+    let data, error;
+    try { ({ data, error } = await withTimeout(q, 'listApplications')); }
+    catch (e) { noteReadError('applications', e); console.error(e); return []; }
+    if (error) { noteReadError('applications', error); console.error(error); return []; }
+    clearReadError('applications');
     return (data || []).map(mapApp);
   }
 
@@ -197,11 +214,15 @@
 
   async function loadHistory(appId) {
     if (!online) return [];
-    const { data } = await client
-      .from('application_history')
-      .select('*')
-      .eq('application_id', appId)
-      .order('created_at', { ascending: true });
+    let data;
+    try {
+      ({ data } = await withTimeout(client
+        .from('application_history')
+        .select('*')
+        .eq('application_id', appId)
+        .order('created_at', { ascending: true }), 'loadHistory'));
+    } catch (e) { noteReadError('history', e); console.error(e); return []; }
+    clearReadError('history');
     return (data || []).map(h => ({
       step: h.step_key,
       by: h.actor_name,
@@ -245,16 +266,20 @@
       current_step: req.currentStep || 0,
       advisor_username: req.advisorUsername
     };
-    const { error } = await client.from('applications').insert(row);
-    if (error) return { ok: false, error: error.message };
-    await client.from('application_history').insert({
+    let error;
+    try { ({ error } = await withTimeout(client.from('applications').insert(row), 'createApplication')); }
+    catch (e) { noteReadError('applications', e); return { ok: false, error: e.message }; }
+    if (error) { noteReadError('applications', error); return { ok: false, error: error.message }; }
+    clearReadError('applications');
+    /* سجل الإرسال ثانوي — لا يُعطّل تأكيد الطلب إن تعذّر أو تأخّر */
+    withTimeout(client.from('application_history').insert({
       application_id: req.id,
       step_key: 'submit',
       actor_name: req.studentName,
       actor_role: 'student',
       action: 'submit',
       note: req.studentNotes || ''
-    });
+    }), 'application_history').catch(() => {});
     return { ok: true };
   }
 
@@ -288,13 +313,16 @@
     if (!online) return null;
     const want = String(id || '').trim();
     if (!want) return null;
-    let { data } = await client.from('applications').select('*').eq('id', want).maybeSingle();
-    if (!data) {
-      const escLike = want.replace(/[%_\\]/g, m => '\\' + m);
-      const r = await client.from('applications').select('*').ilike('id', escLike).maybeSingle();
-      data = r.data || null;
-    }
-    return data ? mapApp(data) : null;
+    try {
+      let { data } = await withTimeout(client.from('applications').select('*').eq('id', want).maybeSingle(), 'getApplication');
+      if (!data) {
+        const escLike = want.replace(/[%_\\]/g, m => '\\' + m);
+        const r = await withTimeout(client.from('applications').select('*').ilike('id', escLike).maybeSingle(), 'getApplication');
+        data = r.data || null;
+      }
+      clearReadError('application');
+      return data ? mapApp(data) : null;
+    } catch (e) { noteReadError('application', e); console.error(e); return null; }
   }
 
   /* Round 6: إضافة صفوف سجل إضافية (مثل خطوات تم تجاوزها بموافقة جهة أعلى) */
@@ -336,13 +364,20 @@
       completed_hours: Number.isFinite(Number(u.completedHours)) ? Number(u.completedHours) : 0,
       is_active: u.is_active !== false
     };
-    let { data, error } = await client.from('profiles').upsert(row, { onConflict: 'username' }).select().single();
-    if (error && /foreign key|violates/i.test(error.message || '')) {
+    let data, error;
+    try {
+      ({ data, error } = await withTimeout(client.from('profiles').upsert(row, { onConflict: 'username' }).select().single(), 'syncProfile'));
+    } catch (e) { error = e; }
+    if (error) {
+      /* أي فشل في المزامنة (مفتاح أجنبي أو غيره) يُعاد من غير قسم/برنامج بدلاً من ضياع الملف */
       row.program_id = null; row.dept_id = null;
-      const r2 = await client.from('profiles').upsert(row, { onConflict: 'username' }).select().single();
-      data = r2.data; error = r2.error;
+      try {
+        const r2 = await withTimeout(client.from('profiles').upsert(row, { onConflict: 'username' }).select().single(), 'syncProfile');
+        data = r2.data; error = r2.error;
+      } catch (e) { error = e; }
     }
-    if (error) { console.warn('syncProfile failed', error); return { ok: false, error: error.message }; }
+    if (error) { noteReadError('profiles', error); console.warn('syncProfile failed', error); return { ok: false, error: error.message }; }
+    clearReadError('profiles');
     return { ok: true, user: data ? mapProfile(data) : null };
   }
 
@@ -368,8 +403,11 @@
     if (filters.status) q = q.eq('status', filters.status);
     if (filters.dept) q = q.eq('dept', filters.dept);
     if (filters.createdBy) q = q.eq('created_by', filters.createdBy);
-    const { data, error } = await q;
-    if (error) { console.error(error); return []; }
+    let data, error;
+    try { ({ data, error } = await withTimeout(q, 'listServiceRequests')); }
+    catch (e) { noteReadError('service_requests', e); console.error(e); return []; }
+    if (error) { noteReadError('service_requests', error); console.error(error); return []; }
+    clearReadError('service_requests');
     return (data || []).map(mapServiceRequest);
   }
   async function createServiceRequest(r) {
@@ -501,7 +539,7 @@
 
   async function pushNotification(to, message) {
     if (!online || !to) return;
-    await client.from('notifications').insert({ to_username: to, message });
+    try { await withTimeout(client.from('notifications').insert({ to_username: to, message }), 'pushNotification'); } catch (_) {}
   }
 
   async function listNotifications(username) {
@@ -545,6 +583,9 @@
 
   window.DB = {
     init, isOnline: () => online,
+    ready: () => readyPromise || Promise.resolve(online),
+    getReadErrors: () => Object.assign({}, readErrors),
+    getLastError: () => { const v = Object.values(readErrors); return v.length ? v.join('؛ ') : ''; },
     login, registerStudent, loadGrades, verifyPassword, createUser,
     listApplications, loadHistory, createApplication, updateApplication,
     getApplication, addHistory, syncProfile,

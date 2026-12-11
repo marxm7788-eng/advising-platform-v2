@@ -29,6 +29,7 @@
   /* Round 6: قراءة طلبات شؤون الطلاب من Supabase في وضع الخادم؛
      عند تعذر الاتصال يُرجع التخزين المحلي كاحتياطي. */
   const loadSvcRows = async () => {
+    if (window.DB && DB.ready) { try { await DB.ready(); } catch (_) {} }
     if (!dbOnline()) return read();
     try { return await DB.listServiceRequests({}); }
     catch (_) { return read(); }
@@ -147,6 +148,9 @@
   /* ---------- متابعة طلب ---------- */
   /* v2: متابعة موحدة — رقم طلب إرشاد أكاديمي (REQ-…) أو رقم طلب شؤون طلاب (SCI-… / SV-…). */
   async function findAdvising(id) {
+    /* Round 7: انتظار جاهزية قاعدة البيانات أولاً حتى لا يُحكم على الطلب
+       بأنه غير موجود لمجرد أن الاتصال لم يكتمل بعد. */
+    if (window.DB && DB.ready) { try { await DB.ready(); } catch (_) {} }
     /* Round 6: المتابعة تقرأ من Supabase أولاً في وضع الخادم */
     if (dbOnline()) {
       try {
@@ -188,6 +192,10 @@
     if (/^req-/i.test(rawId)) {
       const adv = await findAdvising(rawId);
       if (adv) return advisingResult(adv);
+      const errs = (window.DB && DB.getReadErrors) ? DB.getReadErrors() : {};
+      if (dbOnline() && Object.keys(errs).length) {
+        return `<div class="card mt-3"><div class="card-body"><div class="empty"><i class="fas fa-triangle-exclamation"></i>تعذّر الوصول إلى قاعدة البيانات (${esc(Object.values(errs).join('؛ '))}). أعد المحاولة بعد قليل.</div></div></div>`;
+      }
       return `<div class="card mt-3"><div class="card-body"><div class="empty"><i class="fas fa-circle-question"></i>لم يتم العثور على طلب إرشاد بهذا الرقم. تأكد من رقم الطلب.</div></div></div>`;
     }
     let want = rawId.toLowerCase();
@@ -221,7 +229,7 @@
     const q = filt.q.trim().toLowerCase();
     const deptOpts = (window.FOS_SEED && FOS_SEED.departments || []).map(x => `<option value="${x.id}" ${filt.dept === x.id ? 'selected' : ''}>${x.nameAr}</option>`).join('');
     const progOpts = (window.FOS_SEED && FOS_SEED.programs || []).map(p => `<option value="${p.id}" ${filt.program === p.id ? 'selected' : ''}>${p.nameAr}</option>`).join('');
-    const rows = (await loadSvcRows()).filter(r => (!filt.status || r.status === filt.status) && (filt.dept === 'all' || (r.dept || '') === filt.dept) && (filt.program === 'all' || (r.program || '') === filt.program) && (!q || [r.id, r.name, r.no, r.phone].some(v => String(v || '').toLowerCase().includes(q))));
+    const rows = (await loadSvcRows()).filter(r => (!dbOnline() || !r.isDemoSeed) && (!filt.status || r.status === filt.status) && (filt.dept === 'all' || (r.dept || '') === filt.dept) && (filt.program === 'all' || (r.program || '') === filt.program) && (!q || [r.id, r.name, r.no, r.phone].some(v => String(v || '').toLowerCase().includes(q))));
     el.innerHTML = `<div class="flex gap-2 mb-3 flex-wrap"><input class="form-control" style="flex:1;min-width:220px" placeholder="ابحث بالاسم أو رقم الطلب أو الهاتف" value="${esc(filt.q)}" oninput="StudentServices.setF('q',this.value)"><select class="form-control" style="width:auto" onchange="StudentServices.setF('status',this.value,true)"><option value="">كل الحالات</option>${Object.keys(STATUS).map(k => `<option value="${k}" ${filt.status === k ? 'selected' : ''}>${STATUS[k][0]}</option>`).join('')}</select><select class="form-control" style="width:auto" onchange="StudentServices.setF('dept',this.value,true)"><option value="all">كل الأقسام</option>${deptOpts}</select><select class="form-control" style="width:auto" onchange="StudentServices.setF('program',this.value,true)"><option value="all">كل البرامج</option>${progOpts}</select></div>
       <div class="card"><div class="card-body" id="ss-desk-list">${tableHTML(rows)}</div></div>`;
   }
@@ -235,7 +243,7 @@
     const q = filt.q.trim().toLowerCase();
     const rows = await loadSvcRows();
     const listEl = document.getElementById('ss-desk-list');
-    if (listEl) listEl.innerHTML = tableHTML(rows.filter(r => (!filt.status || r.status === filt.status) && (filt.dept === 'all' || (r.dept || '') === filt.dept) && (filt.program === 'all' || (r.program || '') === filt.program) && (!q || [r.id, r.name, r.no, r.phone].some(x => String(x || '').toLowerCase().includes(q)))));
+    if (listEl) listEl.innerHTML = tableHTML(rows.filter(r => (!dbOnline() || !r.isDemoSeed) && (!filt.status || r.status === filt.status) && (filt.dept === 'all' || (r.dept || '') === filt.dept) && (filt.program === 'all' || (r.program || '') === filt.program) && (!q || [r.id, r.name, r.no, r.phone].some(x => String(x || '').toLowerCase().includes(q)))));
   }
   function openOne(id) { open = id; renderDesk(); }
   async function renderOne(id) {

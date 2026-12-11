@@ -183,7 +183,9 @@
        العدّادات المحلية تكون صفراً هناك فتخفي الطلبات المعلّقة. */
     if (!(window.DB && DB.isOnline && DB.isOnline())) return;
     try {
-      const [adv, svc] = await Promise.all([DB.listApplications({}), DB.listServiceRequests({})]);
+      const settled = await Promise.allSettled([DB.listApplications({}), DB.listServiceRequests({})]);
+      const adv = settled[0].status === 'fulfilled' ? (settled[0].value || []) : [];
+      const svc = settled[1].status === 'fulfilled' ? (settled[1].value || []) : [];
       const setTab = (view, n) => {
         const btn = document.querySelector('[data-hub-tab="' + view + '"]');
         if (!btn) return;
@@ -285,23 +287,33 @@
     const code = String(u.code || u.username || '');
     let mine = advising().filter(r => String(r.studentCode || '') === code || String(r.studentUsername || '') === (u.username || ''));
     let svc = readSS().filter(r => (r.createdBy && r.createdBy === u.username) || (code && String(r.no || '') === code));
-    /* Round 6: في وضع Supabase تُقرأ الطلبات من قاعدة البيانات — كانت القائمة
-       تقرأ التخزين المحلي فقط، فلا يظهر ما قُدّم من جهاز آخر. طلبات العرض
-       المحلية (isDemoSeed) لا تُعرض في وضع الخادم حتى لا تحجب البيانات الحقيقية. */
-    if (window.DB && DB.isOnline && DB.isOnline()) {
+    /* Round 7: انتظار جاهزية قاعدة البيانات أولاً، وقراءة كل مصدر مستقلاً
+       (allSettled) حتى لا يُخفي فشل مصدرٍ المصدرَ الآخر، وإظهار أي خطأ
+       بوضوح — لا رجوع صامتاً إلى بيانات العرض المحلية في وضع الخادم أبداً. */
+    let serverError = '';
+    if (window.DB && DB.ready) { try { await DB.ready(); } catch (_) {} }
+    const serverMode = !!(window.DB && DB.isOnline && DB.isOnline());
+    if (serverMode) {
       root.innerHTML = '<div class="empty">جاري تحميل طلباتك...</div>';
-      try {
-        const [dbAdv, dbSvcByUser, dbSvcByCode] = await Promise.all([
-          DB.listApplications({ studentCode: code }),
-          DB.listServiceRequests({ createdBy: u.username || code }),
-          (code && code !== (u.username || '')) ? DB.listServiceRequests({ createdBy: code }) : Promise.resolve([])
-        ]);
-        const dbAdvIds = new Set(dbAdv.map(r => r.id));
-        mine = dbAdv.concat(mine.filter(r => !r.isDemoSeed && !dbAdvIds.has(r.id)));
-        const dbSvc = dbSvcByUser.concat(dbSvcByCode);
-        const dbSvcIds = new Set(dbSvc.map(r => r.id));
-        svc = dbSvc.concat(svc.filter(r => !r.isDemoSeed && !dbSvcIds.has(r.id)));
-      } catch (_) { /* يبقى المعروض المحلي كاحتياطي عند تعذر الاتصال */ }
+      const settled = await Promise.allSettled([
+        DB.listApplications({ studentCode: code }),
+        DB.listServiceRequests({ createdBy: u.username || code }),
+        (code && code !== (u.username || '')) ? DB.listServiceRequests({ createdBy: code }) : Promise.resolve([])
+      ]);
+      const dbAdv = settled[0].status === 'fulfilled' ? (settled[0].value || []) : [];
+      const dbSvc = [].concat(
+        settled[1].status === 'fulfilled' ? (settled[1].value || []) : [],
+        settled[2].status === 'fulfilled' ? (settled[2].value || []) : []
+      );
+      settled.forEach(s => { if (s.status === 'rejected') serverError = s.reason ? (s.reason.message || String(s.reason)) : 'تعذر الاتصال'; });
+      if (!serverError && window.DB.getReadErrors) {
+        const errs = DB.getReadErrors();
+        if (Object.keys(errs).length) serverError = Object.values(errs).join('؛ ');
+      }
+      const dbAdvIds = new Set(dbAdv.map(r => r.id));
+      mine = dbAdv.concat(mine.filter(r => !r.isDemoSeed && !dbAdvIds.has(r.id)));
+      const dbSvcIds = new Set(dbSvc.map(r => r.id));
+      svc = dbSvc.concat(svc.filter(r => !r.isDemoSeed && !dbSvcIds.has(r.id)));
     }
     const rows = [];
     mine.forEach(r => {
@@ -324,6 +336,10 @@
     rows.sort((a, b) => new Date(b.at || 0) - new Date(a.at || 0));
     const counts = { all: rows.length, advising: rows.filter(r => r.kind === 'advising').length, peer: rows.filter(r => r.kind === 'peer').length, affairs: rows.filter(r => r.kind === 'affairs').length };
     const shown = rows.filter(r => (unifiedFilter === 'all' || r.kind === unifiedFilter) && (unifiedDept === 'all' || (r.dept || '') === unifiedDept) && (unifiedProgram === 'all' || (r.program || '') === unifiedProgram));
+    /* Round 7: أي خطأ في قراءة قاعدة البيانات يظهر للمستخدم مع زر إعادة محاولة */
+    const serverErrorHtml = serverError
+      ? '<div class="alert alert-warn" role="alert"><i class="fas fa-triangle-exclamation"></i> تعذّر تحميل بعض الطلبات من قاعدة البيانات: ' + esc(serverError) + ' <button type="button" class="btn btn-sm btn-outline" onclick="FOSHub.renderUnified()">إعادة المحاولة</button></div>'
+      : '';
     const deptOpts = (window.FOSDept ? FOSDept.list() : []).map(d => '<option value="' + d.id + '"' + (unifiedDept === d.id ? ' selected' : '') + '>' + esc(d.nameAr) + '</option>').join('');
     const progOpts = [...new Set(rows.map(r => r.program || '').filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar')).map(p => '<option value="' + esc(p) + '"' + (unifiedProgram === p ? ' selected' : '') + '>' + esc(p) + '</option>').join('');
     const filtersHtml =
@@ -337,14 +353,20 @@
       '</div>';
 
     if (!rows.length) {
-      root.innerHTML = filtersHtml +
-        '<div class="card"><div class="card-body" style="text-align:center;padding:2rem 1rem">' +
-        '<div class="fw-extrabold mb-1" style="font-size:1.05rem">لا توجد طلبات بعد</div>' +
-        '<p class="text-muted text-sm mb-3">اختر نوع الطلب وابدأ من هنا — سيظهر هنا كل ما قدّمته وحالته.</p>' +
-        '<div class="flex gap-2 justify-center flex-wrap">' +
-        '<button class="btn btn-primary" type="button" onclick="App.navigate(\'forms-list\')"><i class="fas fa-file-circle-plus"></i> طلب إرشاد أكاديمي</button>' +
-        '<button class="btn btn-outline" type="button" onclick="App.navigate(\'ss-new\')"><i class="fas fa-id-card"></i> خدمة طلابية / خريجين</button>' +
-        '</div></div></div>';
+      root.innerHTML = serverErrorHtml + filtersHtml +
+        (serverError
+          ? '<div class="card"><div class="card-body" style="text-align:center;padding:2rem 1rem">' +
+            '<div class="fw-extrabold mb-1" style="font-size:1.05rem">تعذّر تحميل طلباتك من قاعدة البيانات</div>' +
+            '<p class="text-muted text-sm mb-3">تحقق من اتصال الإنترنت ثم أعد المحاولة.</p>' +
+            '<button class="btn btn-primary" type="button" onclick="FOSHub.renderUnified()">إعادة المحاولة</button>' +
+            '</div></div>'
+          : '<div class="card"><div class="card-body" style="text-align:center;padding:2rem 1rem">' +
+            '<div class="fw-extrabold mb-1" style="font-size:1.05rem">لا توجد طلبات بعد</div>' +
+            '<p class="text-muted text-sm mb-3">اختر نوع الطلب وابدأ من هنا — سيظهر هنا كل ما قدّمته وحالته.</p>' +
+            '<div class="flex gap-2 justify-center flex-wrap">' +
+            '<button class="btn btn-primary" type="button" onclick="App.navigate(\'forms-list\')"><i class="fas fa-file-circle-plus"></i> طلب إرشاد أكاديمي</button>' +
+            '<button class="btn btn-outline" type="button" onclick="App.navigate(\'ss-new\')"><i class="fas fa-id-card"></i> خدمة طلابية / خريجين</button>' +
+            '</div></div></div>');
       return;
     }
 
@@ -355,7 +377,7 @@
         '<small>' + esc(r.id) + ' · ' + fmtDate(r.at) + '</small><div><span class="badge ' + (r.kind === 'peer' ? 'b-peer' : r.kind === 'advising' ? 'b-advising' : 'b-affairs') + '">' + esc(r.source) + '</span>' + ((r.deptName || r.program) ? ' <span class="text-xs text-muted">' + esc([r.deptName, r.program].filter(Boolean).join(' · ')) + '</span>' : '') + '</div></div>' +
         '<span class="badge ' + (r.tone === 'ok' ? 'badge-green' : r.tone === 'err' ? 'badge-red' : 'badge-blue') + '">' + esc(r.status) + '</span>' +
         '</div>').join('') : '<div class="empty"><i class="fas fa-inbox"></i>لا توجد طلبات في هذا التصنيف</div>';
-    root.innerHTML = filtersHtml +
+    root.innerHTML = serverErrorHtml + filtersHtml +
       '<div class="adx-mini-stats mb-3"><div><b>' + rows.length + '</b><span>كل الطلبات</span></div>' +
       '<div><b>' + open + '</b><span>قيد المتابعة</span></div>' +
       '<div><b>' + done + '</b><span>مكتملة</span></div></div>' +
