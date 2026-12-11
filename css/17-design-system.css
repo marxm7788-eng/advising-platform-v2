@@ -259,6 +259,9 @@ table.data tr:hover td { background: var(--gray-50); }
 }
 .list-item:hover { border-color: var(--teal); box-shadow: var(--shadow); }
 
+/* Round 11: صورة رمزية بالأحرف الأولى لبطاقات المنسقين */
+.coord-avatar { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: 50%; background: var(--primary, #0e7490); color: #fff; font-weight: 700; flex-shrink: 0; }
+
 /* Action required card */
 .alert {
   padding: .85rem 1rem; border-radius: var(--radius); font-size: .875rem; margin-bottom: 1rem;

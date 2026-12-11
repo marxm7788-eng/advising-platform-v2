@@ -130,7 +130,10 @@
       if (m.phone) bits.push(m.phone);
       if (m.email) bits.push(m.email);
       const hours = hoursText(m);
-      return `<div class="list-item" style="cursor:default"><div><b>${esc(displayName(m))}</b><div class="text-xs text-muted">${esc(roleLabel)}${bits.length ? ' · ' + bits.map(esc).join(' · ') : ''}</div>${hours ? `<div class="text-xs text-muted"><i class="fas fa-clock"></i> ${hours}</div>` : '<div class="text-xs text-muted"><i class="fas fa-clock"></i> الساعات المكتبية غير مسجلة</div>'}</div></div>`;
+      /* Round 11: صورة رمزية بالأحرف الأولى بدل الفراغ، وسطر الساعات يُخفى
+         تماماً عند عدم تسجيلها بدل «غير مسجلة» في كل البطاقات. */
+      const ini = bare(m.name).split(/\s+/).filter(Boolean).slice(0, 2).map(s => s.charAt(0)).join('') || '؟';
+      return `<div class="list-item" style="cursor:default"><span class="coord-avatar">${esc(ini)}</span><div style="flex:1;min-width:0"><b>${esc(displayName(m))}</b><div class="text-xs text-muted">${esc(roleLabel)}${bits.length ? ' · ' + bits.map(esc).join(' · ') : ''}</div>${hours ? `<div class="text-xs text-muted"><i class="fas fa-clock"></i> ${hours}</div>` : ''}</div></div>`;
     };
     return mgr.map(m => card(m, 'مدير وحدة الإرشاد الأكاديمي')).join('') + rows.map(c => card(c, 'منسق الإرشاد بالقسم')).join('');
   }

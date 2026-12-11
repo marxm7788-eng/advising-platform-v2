@@ -255,9 +255,11 @@
       if (me().role === 'coordinator' && me().dept) qf.dept = me().dept;
       try { dbReqs = (await DB.listApplications(qf)) || []; }
       catch (e) { dbError = (e && (e.message || String(e))) || 'تعذر الاتصال'; }
+      /* Round 11: لا تُحسب أخطاء مصادر أخرى (مثل مهلة مزامنة الملف الشخصي
+         عند الدخول) فشلاً في تحميل الصندوق — فقط خطأ applications يهم هنا. */
       if (!dbError && window.DB.getReadErrors) {
         const errs = DB.getReadErrors();
-        if (Object.keys(errs).length) dbError = Object.values(errs).join('؛ ');
+        if (errs.applications) dbError = errs.applications;
       }
     }
     const localReqs = (get('requests', []) || []).map(x => x);
@@ -417,7 +419,8 @@
       try { dbSvc = (await DB.listServiceRequests({})) || []; } catch (e) { if (!dbError) dbError = (e && (e.message || String(e))) || 'تعذر الاتصال'; }
       if (!dbError && window.DB.getReadErrors) {
         const errs = DB.getReadErrors();
-        if (Object.keys(errs).length) dbError = Object.values(errs).join('؛ ');
+        const rel = ['applications', 'students', 'service_requests'].map(k => errs[k]).filter(Boolean);
+        if (rel.length) dbError = rel.join('؛ ');
       }
     }
     const localReqs = (get('requests', []) || []);
@@ -444,9 +447,18 @@
     const atRisk = students.filter(s => s.gpa != null && s.gpa !== '' && Number(s.gpa) < 2);
     const avgAge = open.length ? Math.round(open.reduce((n, r) => n + Math.max(0, (Date.now() - new Date(r.createdAt || Date.now())) / 864e5), 0) / open.length) : 0;
     const progs = [...new Set(allReq.map(r => r.program).filter(Boolean))];
-    const stageCounts = WF().map(w => ({ w, n: open.filter(r => r.status === 'pending_' + w.key && r.type !== 'peer').length }));
     const peerWf = (window.FOS_SEED && FOS_SEED.peerWorkflow) || [];
-    const peerStageCounts = peerWf.map(w => ({ w, n: open.filter(r => r.status === 'pending_' + w.key && r.type === 'peer').length }));
+    /* Round 11: العدّاد كان يطابق نص الحالة ('pending_' + key) بينما الجدول
+       يعرض المرحلة من currentStep — طلبات الأقران المعتمدة قبل الجولة 10
+       تحمل مفاتيح المسار الأكاديمي (pending_coordinator) فيُحسب 0/1 بدل 1/2.
+       الآن يُحسب من currentStep نفسه كما يفعل statusInfo تماماً. */
+    const stageIndexOf = r => {
+      if (Number.isInteger(r.currentStep)) return r.currentStep;
+      const wf = (window.App && App.wfOf) ? App.wfOf(r) : (r.type === 'peer' ? peerWf : WF());
+      return wf.findIndex(w => w.key === String(r.status || '').replace(/^pending_/, ''));
+    };
+    const stageCounts = WF().map((w, i) => ({ w, n: open.filter(r => r.type !== 'peer' && stageIndexOf(r) === i).length }));
+    const peerStageCounts = peerWf.map((w, i) => ({ w, n: open.filter(r => r.type === 'peer' && stageIndexOf(r) === i).length }));
     const maxStage = Math.max(1, ...stageCounts.map(x => x.n), ...peerStageCounts.map(x => x.n));
     const byForm = {}; reqs.forEach(r => byForm[r.formTitle || 'أخرى'] = (byForm[r.formTitle || 'أخرى'] || 0) + 1);
     const forms = Object.entries(byForm).sort((a, b) => b[1] - a[1]).slice(0, 6); const maxForm = Math.max(1, ...forms.map(x => x[1]));

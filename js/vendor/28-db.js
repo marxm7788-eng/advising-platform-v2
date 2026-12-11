@@ -11,13 +11,27 @@
   /* Round 7: أخطاء القراءة تُسجَّل حسب المصدر (لا تُبتلع بصمت) حتى تظهر
      في الواجهة، وأي طلب لقاعدة البيانات له مهلة فلا يعلّق الواجهة أبداً. */
   let readErrors = {};
-  const DB_TIMEOUT_MS = 10000;
-  function withTimeout(promise, label) {
+  const DB_TIMEOUT_MS = 15000;
+  function withTimeout(promise, label, ms) {
     let timer = null;
+    const timeoutMs = (typeof ms === 'number' && ms > 0) ? ms : DB_TIMEOUT_MS;
     const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error('انتهت مهلة الاتصال بقاعدة البيانات (' + label + ')')), DB_TIMEOUT_MS);
+      timer = setTimeout(() => reject(new Error('انتهت مهلة الاتصال بقاعدة البيانات (' + label + ')')), timeoutMs);
     });
     return Promise.race([Promise.resolve(promise).finally(() => { if (timer) clearTimeout(timer); }), timeout]);
+  }
+  /* Round 11: قراءات القوائم تُعاد مرة واحدة عند انتهاء المهلة — أول استعلام
+     بعد خمول المشروع التجريبي قد يتجاوز المهلة فينجح في المحاولة الثانية
+     دون أن يضطر المستخدم لإعادة الدخول. يُبنى الاستعلام من جديد في كل محاولة. */
+  const sleep = ms => new Promise(res => setTimeout(res, ms));
+  async function queryWithRetry(buildQuery, label) {
+    try {
+      return await withTimeout(buildQuery(), label);
+    } catch (e) {
+      if (!/انتهت مهلة/.test((e && e.message) || '')) throw e;
+      await sleep(1200);
+      return await withTimeout(buildQuery(), label);
+    }
   }
   function noteReadError(label, err) { readErrors[label] = err ? (err.message || String(err)) : 'خطأ غير معروف'; }
   function clearReadError(label) { delete readErrors[label]; }
@@ -184,13 +198,16 @@
 
   async function listApplications(filters = {}) {
     if (!online) return [];
-    let q = client.from('applications').select('*').order('created_at', { ascending: false });
-    if (filters.studentCode) q = q.eq('student_code', filters.studentCode);
-    if (filters.advisor) q = q.eq('advisor_username', filters.advisor);
-    if (filters.status) q = q.eq('status', filters.status);
-    if (filters.dept) q = q.eq('dept_id', filters.dept);
+    const buildQuery = () => {
+      let q = client.from('applications').select('*').order('created_at', { ascending: false });
+      if (filters.studentCode) q = q.eq('student_code', filters.studentCode);
+      if (filters.advisor) q = q.eq('advisor_username', filters.advisor);
+      if (filters.status) q = q.eq('status', filters.status);
+      if (filters.dept) q = q.eq('dept_id', filters.dept);
+      return q;
+    };
     let data, error;
-    try { ({ data, error } = await withTimeout(q, 'listApplications')); }
+    try { ({ data, error } = await queryWithRetry(buildQuery, 'listApplications')); }
     catch (e) { noteReadError('applications', e); console.error(e); return []; }
     if (error) { noteReadError('applications', error); console.error(error); return []; }
     clearReadError('applications');
@@ -415,12 +432,15 @@
   }
   async function listServiceRequests(filters = {}) {
     if (!online) return [];
-    let q = client.from('service_requests').select('*').order('created_at', { ascending: false });
-    if (filters.status) q = q.eq('status', filters.status);
-    if (filters.dept) q = q.eq('dept', filters.dept);
-    if (filters.createdBy) q = q.eq('created_by', filters.createdBy);
+    const buildQuery = () => {
+      let q = client.from('service_requests').select('*').order('created_at', { ascending: false });
+      if (filters.status) q = q.eq('status', filters.status);
+      if (filters.dept) q = q.eq('dept', filters.dept);
+      if (filters.createdBy) q = q.eq('created_by', filters.createdBy);
+      return q;
+    };
     let data, error;
-    try { ({ data, error } = await withTimeout(q, 'listServiceRequests')); }
+    try { ({ data, error } = await queryWithRetry(buildQuery, 'listServiceRequests')); }
     catch (e) { noteReadError('service_requests', e); console.error(e); return []; }
     if (error) { noteReadError('service_requests', error); console.error(error); return []; }
     clearReadError('service_requests');
@@ -543,8 +563,13 @@
 
   async function listStudents() {
     if (!online) return [];
-    const { data } = await client.from('profiles').select('*').eq('role', 'student').order('full_name');
-    return (data || []).map(mapProfile);
+    try {
+      const { data, error } = await queryWithRetry(
+        () => client.from('profiles').select('*').eq('role', 'student').order('full_name'), 'listStudents');
+      if (error) { noteReadError('students', error); return []; }
+      clearReadError('students');
+      return (data || []).map(mapProfile);
+    } catch (e) { noteReadError('students', e); console.error(e); return []; }
   }
 
   /* Round 10 — دليل مرشدي الأقران (جدول peer_advisors) */
