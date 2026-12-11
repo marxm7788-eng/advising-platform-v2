@@ -4601,7 +4601,7 @@ ${coverPage}${pages}
     else list = load('requests', []);
     const filter = document.getElementById('inbox-filter')?.value || 'pending';
     if (filter === 'pending') list = list.filter(canAction);
-    else if (currentUser.role === 'advisor') list = list.filter(r => !r.advisorUsername || r.advisorUsername === currentUser.username);
+    else if (currentUser.role === 'advisor') list = list.filter(r => advisorMatches(r, currentUser));
     const deptSel = document.getElementById('inbox-dept');
     if (deptSel && !deptSel.dataset.filled) {
       deptSel.dataset.filled = '1';

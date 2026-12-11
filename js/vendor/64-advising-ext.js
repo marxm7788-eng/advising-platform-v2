@@ -186,10 +186,46 @@
   /* ========== صندوق الطلبات ========== */
   const inboxState = { q: '', status: 'mine', term: 'current', form: 'all' };
   function stageOf(r) { return App.statusInfo(r); }
-  function renderInbox() {
+  /* Round 9: سطر تشخيص مرئي صغير — نفس نمط «طلباتي» (Round 8): الوضع، مصدر
+     مكتبة Supabase، وآخر خطأ، حتى يظهر سبب أي فشل على الصفحة نفسها. */
+  function inboxDiagHtml() {
+    try {
+      const d = (window.DB && DB.getDiag) ? DB.getDiag() : null;
+      if (!d) return '';
+      const parts = ['الوضع: ' + (d.online ? 'متصل بقاعدة البيانات' : (d.configured ? 'محلي — تعذّر الاتصال' : 'محلي'))];
+      parts.push('المكتبة: ' + (d.sdkSource === 'local' ? 'محلية' : d.sdkSource === 'cdn' ? 'CDN احتياطي' : d.sdkSource === 'failed' ? 'فشل تحميلها' : 'جارية'));
+      if (d.lastError) parts.push('آخر خطأ: ' + d.lastError);
+      return '<div class="db-diag text-xs text-muted" style="margin:.4rem 0">' + esc(parts.join(' · ')) + '</div>';
+    } catch (_) { return ''; }
+  }
+  async function renderInbox() {
     const v = document.getElementById('view-staff-inbox');
     const mine = r => { try { return App.canAction(r); } catch (_) { return false; } };
-    const reqs = (get('requests', []) || []).map(x => x);
+    /* Round 9: صندوق الطلبات كان يقرأ من التخزين المحلي فقط — AdvExt.renderInbox
+       يطغى على renderStaffInbox في 26-app.js (الموصول بقاعدة البيانات) عبر
+       Object.assign(renderers, AdvExt.renderers). الآن يقرأ من Supabase في وضع
+       الخادم تماماً مثل renderUnified في «طلباتي»: انتظار جاهزية قاعدة البيانات
+       بمهلة، ثم دمج صفوف قاعدة البيانات مع المحلية (قاعدة البيانات أولاً) مع
+       استبعاد صفوف العرض التجريبية في وضع الخادم، وإظهار أي خطأ بدل الصمت.
+       يشمل كل أنواع الطلبات (أكاديمي + أقران) لأنها كلها في جدول applications؛
+       طلبات شؤون الطلاب لها مكتبها ss-desk (موصول بقاعدة البيانات من Round 6). */
+    let dbReqs = [], dbError = '', serverMode = false;
+    if (window.DB && DB.readyTimed) { try { await DB.readyTimed(8000); } catch (_) {} }
+    else if (window.DB && DB.ready) { try { await DB.ready(); } catch (_) {} }
+    serverMode = !!(window.DB && DB.isOnline && DB.isOnline());
+    if (serverMode) {
+      try { dbReqs = (await DB.listApplications({})) || []; }
+      catch (e) { dbError = (e && (e.message || String(e))) || 'تعذر الاتصال'; }
+      if (!dbError && window.DB.getReadErrors) {
+        const errs = DB.getReadErrors();
+        if (Object.keys(errs).length) dbError = Object.values(errs).join('؛ ');
+      }
+    }
+    const localReqs = (get('requests', []) || []).map(x => x);
+    const dbIds = new Set(dbReqs.map(r => r.id));
+    const reqs = serverMode
+      ? dbReqs.concat(localReqs.filter(r => !r.isDemoSeed && !dbIds.has(r.id)))
+      : localReqs;
     const forms = [...new Set(reqs.map(r => r.formTitle).filter(Boolean))];
     const q = inboxState.q.trim().toLocaleLowerCase('ar');
     let list = reqs.filter(r => inTerm(r, inboxState.term));
@@ -200,7 +236,10 @@
       && (!q || [r.studentName, r.studentCode, r.formTitle, r.id, r.program].join(' ').toLocaleLowerCase('ar').includes(q)))
       .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
     const cnt = f => list.filter(f).length;
-    v.innerHTML = pageHead('fa-inbox', 'صندوق الطلبات', 'الطلبات الواردة حسب مسار الاعتماد: مرشد ← منسق القسم ← مدير الوحدة ← وكيل الكلية ← العميد') + `
+    const errHtml = (serverMode && dbError)
+      ? `<div class="alert alert-warn" role="alert"><i class="fas fa-triangle-exclamation"></i> تعذّر تحميل بعض الطلبات من قاعدة البيانات: ${esc(dbError)} <button type="button" class="btn btn-sm btn-outline" onclick="App.navigate('staff-inbox')">إعادة المحاولة</button></div>`
+      : '';
+    v.innerHTML = pageHead('fa-inbox', 'صندوق الطلبات', 'الطلبات الواردة حسب مسار الاعتماد: مرشد ← منسق القسم ← مدير الوحدة ← وكيل الكلية ← العميد') + errHtml + inboxDiagHtml() + `
       <div class="adx-mini-stats mb-3"><div><b>${cnt(mine)}</b><span>بانتظار إجرائي</span></div><div><b>${cnt(r => !['executed', 'rejected'].includes(r.status))}</b><span>مفتوحة</span></div><div><b>${cnt(r => r.status === 'executed')}</b><span>معتمدة</span></div><div><b>${cnt(r => r.status === 'rejected')}</b><span>مرفوضة</span></div></div>
       <div class="adx-filters">
         <input type="search" class="form-control" id="ib-q" placeholder="بحث بالاسم أو الكود أو رقم الطلب" value="${esc(inboxState.q)}">
@@ -272,14 +311,39 @@
   /* ========== لوحة العميد ========== */
   const deanState = { term: 'current', program: 'all', status: 'all' };
   let lastRefresh = null;
-  function renderDean() {
+  async function renderDean() {
     const v = document.getElementById('view-dean-dashboard');
     if (!v) return;
+    /* Round 9: لوحة العميد كانت تقرأ من التخزين المحلي فقط — نفس سبب صندوق
+       الطلبات: AdvExt.renderDean يطغى على renderDeanDashboard في 26-app.js
+       (الموصول بقاعدة البيانات). الآن تقرأ الطلبات والطلاب وطلبات شؤون الطلاب
+       من Supabase في وضع الخادم، بنفس نمط الدمج في renderInbox أعلاه. */
+    let dbReqs = [], dbStudents = [], dbSvc = [], dbError = '', serverMode = false;
+    if (window.DB && DB.readyTimed) { try { await DB.readyTimed(8000); } catch (_) {} }
+    else if (window.DB && DB.ready) { try { await DB.ready(); } catch (_) {} }
+    serverMode = !!(window.DB && DB.isOnline && DB.isOnline());
+    if (serverMode) {
+      try { dbReqs = (await DB.listApplications({})) || []; } catch (e) { dbError = (e && (e.message || String(e))) || 'تعذر الاتصال'; }
+      try { dbStudents = (await DB.listStudents()) || []; } catch (e) { if (!dbError) dbError = (e && (e.message || String(e))) || 'تعذر الاتصال'; }
+      try { dbSvc = (await DB.listServiceRequests({})) || []; } catch (e) { if (!dbError) dbError = (e && (e.message || String(e))) || 'تعذر الاتصال'; }
+      if (!dbError && window.DB.getReadErrors) {
+        const errs = DB.getReadErrors();
+        if (Object.keys(errs).length) dbError = Object.values(errs).join('؛ ');
+      }
+    }
+    const localReqs = (get('requests', []) || []);
+    const dbReqIds = new Set(dbReqs.map(r => r.id));
+    const allReq = serverMode ? dbReqs.concat(localReqs.filter(r => !r.isDemoSeed && !dbReqIds.has(r.id))) : localReqs;
     const users = get('users', []) || [];
-    const students = users.filter(u => u.role === 'student');
-    const allReq = (get('requests', []) || []);
+    const students = serverMode ? dbStudents : users.filter(u => u.role === 'student');
+    const localSvc = (get('ss_requests_v2', []) || []);
+    const dbSvcIds = new Set(dbSvc.map(r => r.id));
+    const allSvc = serverMode ? dbSvc.concat(localSvc.filter(r => !r.isDemoSeed && !dbSvcIds.has(r.id))) : localSvc;
     const reqs = allReq.filter(r => inTerm(r, deanState.term) && (deanState.program === 'all' || r.program === deanState.program));
-    const ss = (get('ss_requests_v2', []) || []).filter(r => inTerm(r, deanState.term));
+    const ss = allSvc.filter(r => inTerm(r, deanState.term));
+    const errHtml = (serverMode && dbError)
+      ? `<div class="alert alert-warn" role="alert"><i class="fas fa-triangle-exclamation"></i> تعذّر تحميل بعض البيانات من قاعدة البيانات: ${esc(dbError)} <button type="button" class="btn btn-sm btn-outline" onclick="App.navigate('dean-dashboard')">إعادة المحاولة</button></div>`
+      : '';
     const talent = get('talent_applications', []) || [];
     const cases = get('support_cases', []) || [];
     const msgs = get('listen_messages', []) || [];
@@ -297,7 +361,7 @@
     const st = deanState.status;
     const list = reqs.filter(r => st === 'all' || (st === 'open' && !['executed', 'rejected'].includes(r.status)) || r.status === st).sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)).slice(0, 8);
     lastRefresh = new Date();
-    v.innerHTML = `<div class="adx-head"><div class="adx-head-ico"><i class="fas fa-chart-pie"></i></div><div class="adx-head-txt"><div class="fw-extrabold">لوحة العميد</div><div class="text-xs text-muted">${esc(termLabel(deanState.term === 'current' ? currentTermKey() : deanState.term))} · تتحدث الأرقام تلقائيًا عند أي تغيير <span class="adx-live"><i class="fas fa-circle"></i> مباشر ${lastRefresh.toLocaleTimeString('ar-EG')}</span></div></div></div>
+    v.innerHTML = errHtml + inboxDiagHtml() + `<div class="adx-head"><div class="adx-head-ico"><i class="fas fa-chart-pie"></i></div><div class="adx-head-txt"><div class="fw-extrabold">لوحة العميد</div><div class="text-xs text-muted">${esc(termLabel(deanState.term === 'current' ? currentTermKey() : deanState.term))} · تتحدث الأرقام تلقائيًا عند أي تغيير <span class="adx-live"><i class="fas fa-circle"></i> مباشر ${lastRefresh.toLocaleTimeString('ar-EG')}</span></div></div></div>
       <div class="adx-filters">
         <select class="form-control" id="dn-term">${termOptions(deanState.term)}</select>
         <select class="form-control" id="dn-prog"><option value="all">كل البرامج والأقسام</option>${progs.map(p => `<option value="${esc(p)}" ${deanState.program === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
