@@ -1687,3 +1687,34 @@ html[data-theme="dark"] .topbar-title { color: #f1f5f9; }
   #back-btn .back-btn-label { display: none; }
   .topbar-crumb { max-width: 38vw; }
 }
+
+/* ===== دليل مرشدي الأقران — الجولة 10 ===== */
+.peer-toolbar{display:flex;gap:10px;align-items:center;margin:14px 0;flex-wrap:wrap}
+.peer-toolbar .form-control{max-width:260px}
+.peer-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.peer-card{background:var(--surface,#fff);border:1px solid var(--gray-200,#e5e7eb);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;box-shadow:0 1px 3px rgba(15,23,42,.06)}
+.peer-card-head{display:flex;align-items:center;gap:10px}
+.peer-avatar-img,.peer-avatar-fallback{width:56px;height:56px;border-radius:50%;object-fit:cover;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;color:#fff;background:linear-gradient(135deg,#0d9488,#2563eb)}
+.peer-card-id{flex:1;min-width:0}
+.peer-card-id b{display:block;font-size:15px}
+.peer-card-id small{color:var(--muted,#64748b);font-size:12px}
+.peer-card-meta{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted,#64748b)}
+.peer-card-meta i{width:16px;text-align:center;color:#0d9488}
+.peer-card-actions{display:flex;gap:8px}
+.peer-btn{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 6px;border-radius:10px;font-weight:700;font-size:13px;text-decoration:none;color:#fff}
+.peer-btn i{font-size:17px}
+.peer-btn-wa{background:#25D366}
+.peer-btn-wa:hover{background:#1eb856;color:#fff}
+.peer-btn-tg{background:#229ED9}
+.peer-btn-tg:hover{background:#1b8ac0;color:#fff}
+.peer-btn-off{background:var(--surface-soft,#f1f5f9);color:var(--muted,#64748b);cursor:default}
+.peer-card-admin{display:flex;gap:6px;flex-wrap:wrap;border-top:1px dashed var(--gray-200,#e5e7eb);padding-top:10px}
+.peer-card.peer-inactive{opacity:.65}
+.peer-editor{margin-bottom:14px}
+.peer-active-check{display:flex;align-items:center;gap:8px;font-weight:700}
+.peer-chain-flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;font-weight:700}
+.peer-chain-flow i{color:#0d9488}
+.adx-subhead,.dean-subhead{font-weight:800;font-size:13px;color:var(--muted,#64748b);margin:10px 0 6px;display:flex;align-items:center;gap:6px}
+.adx-subhead i,.dean-subhead i{color:#0d9488}
+html[data-theme="dark"] .peer-card{background:var(--surface,#172437);border-color:var(--gray-200,#24344a)}
+html[data-theme="dark"] .peer-btn-off{background:#1e2c40;color:#94a3b8}

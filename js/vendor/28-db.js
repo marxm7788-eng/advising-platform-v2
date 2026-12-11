@@ -547,6 +547,28 @@
     return (data || []).map(mapProfile);
   }
 
+  /* Round 10 — دليل مرشدي الأقران (جدول peer_advisors) */
+  function mapPeerAdvisor(r) {
+    return { id: r.id, name: r.name, level: r.level, program: r.program, dept: r.dept_id, photo: r.photo_url || '', whatsapp: r.whatsapp || '', telegram: r.telegram || '', active: r.is_active !== false, order: r.sort_order || 0, demo: false };
+  }
+  async function listPeerAdvisors() {
+    if (!online) return [];
+    const { data } = await client.from('peer_advisors').select('*').order('sort_order', { ascending: true });
+    return (data || []).map(mapPeerAdvisor);
+  }
+  async function savePeerAdvisor(p) {
+    if (!online) return { ok: false };
+    const row = { id: p.id, name: p.name, level: p.level, program: p.program || null, dept_id: p.dept || null, dept_name: null, photo_url: p.photo || null, whatsapp: p.whatsapp || null, telegram: p.telegram || null, sort_order: p.order || 0, is_active: p.active !== false, updated_at: new Date().toISOString() };
+    const { error } = await client.from('peer_advisors').upsert(row, { onConflict: 'id' });
+    if (error) throw error;
+    return { ok: true };
+  }
+  async function deletePeerAdvisor(id) {
+    if (!online) return { ok: false };
+    await client.from('peer_advisors').delete().eq('id', id);
+    return { ok: true };
+  }
+
   async function listUsers() {
     if (!online) return [];
     const { data } = await client.from('profiles').select('*').order('role');
@@ -632,6 +654,7 @@
     listServiceRequests, createServiceRequest, updateServiceRequest,
     getPeriods, setPeriod, getAssignments, setAssignment, updateStudentAcademic, updateStudentImport,
     listStudents, listUsers,
+    listPeerAdvisors, savePeerAdvisor, deletePeerAdvisor,
     pushNotification, listNotifications, markNotificationsRead,
     getSiteContent, saveSiteContent, changePassword
   };

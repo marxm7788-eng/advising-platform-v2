@@ -370,16 +370,21 @@
     const errHtml = (serverMode && dbError)
       ? `<div class="alert alert-warn" role="alert"><i class="fas fa-triangle-exclamation"></i> تعذّر تحميل بعض البيانات من قاعدة البيانات: ${esc(dbError)} <button type="button" class="btn btn-sm btn-outline" onclick="App.navigate('dean-dashboard')">إعادة المحاولة</button></div>`
       : '';
-    const talent = get('talent_applications', []) || [];
+    /* Round 10: طلبات الموهوبين تُدار من talent-admin ولا تسلك مسار الاعتماد
+       الأكاديمي — تُستبعد من عدّادات المسار، ويُحسب عددها من صفوف الطلبات
+       نفسها (المفتاح المحلي القديم talent_applications يظل 0 في وضع الخادم). */
+    const talentCount = allReq.filter(r => r.type === 'talent-registration').length;
     const cases = get('support_cases', []) || [];
     const msgs = get('listen_messages', []) || [];
-    const open = reqs.filter(r => !['executed', 'rejected'].includes(r.status));
-    const exec = reqs.filter(r => r.status === 'executed'), rej = reqs.filter(r => r.status === 'rejected');
+    const open = reqs.filter(r => !['executed', 'rejected'].includes(r.status) && r.type !== 'talent-registration');
+    const exec = reqs.filter(r => r.status === 'executed' && r.type !== 'talent-registration'), rej = reqs.filter(r => r.status === 'rejected' && r.type !== 'talent-registration');
     const atRisk = students.filter(s => s.gpa != null && s.gpa !== '' && Number(s.gpa) < 2);
     const avgAge = open.length ? Math.round(open.reduce((n, r) => n + Math.max(0, (Date.now() - new Date(r.createdAt || Date.now())) / 864e5), 0) / open.length) : 0;
     const progs = [...new Set(allReq.map(r => r.program).filter(Boolean))];
-    const stageCounts = WF().map(w => ({ w, n: open.filter(r => r.status === 'pending_' + w.key).length }));
-    const maxStage = Math.max(1, ...stageCounts.map(x => x.n));
+    const stageCounts = WF().map(w => ({ w, n: open.filter(r => r.status === 'pending_' + w.key && r.type !== 'peer').length }));
+    const peerWf = (window.FOS_SEED && FOS_SEED.peerWorkflow) || [];
+    const peerStageCounts = peerWf.map(w => ({ w, n: open.filter(r => r.status === 'pending_' + w.key && r.type === 'peer').length }));
+    const maxStage = Math.max(1, ...stageCounts.map(x => x.n), ...peerStageCounts.map(x => x.n));
     const byForm = {}; reqs.forEach(r => byForm[r.formTitle || 'أخرى'] = (byForm[r.formTitle || 'أخرى'] || 0) + 1);
     const forms = Object.entries(byForm).sort((a, b) => b[1] - a[1]).slice(0, 6); const maxForm = Math.max(1, ...forms.map(x => x[1]));
     const awaiting = open.filter(r => r.status === 'pending_dean');
@@ -401,12 +406,13 @@
         ${metric('fa-user-graduate', 'الطلاب', students.length, `${atRisk.length} متعثر (أقل من 2.00)`, 'navy', "App.navigate('students-mgmt')")}
         ${metric('fa-heart-pulse', 'حالات دعم المتعثرين', cases.filter(c => c.status !== 'closed').length, `${cases.length} إجمالي`, 'amber', "App.navigate('support-cases')")}
         ${metric('fa-ear-listen', 'رسائل الطلاب للعميد', msgs.filter(m => !m.reply).length, 'بدون رد', 'teal', "App.navigate('voice-dean')")}
-        ${metric('fa-star', 'طلبات الموهوبين', talent.length, 'تسجيلات البرنامج', 'violet', "App.navigate('talent-admin')")}
+        ${metric('fa-star', 'طلبات الموهوبين', talentCount, 'تسجيلات البرنامج', 'violet', "App.navigate('talent-admin')")}
         ${metric('fa-hand-holding-hand', 'طلبات الطلاب والخريجين', ss.length, `${ss.filter(r => r.status === 'new').length} جديد`, 'teal', "App.navigate('ss-desk')")}
       </div>
       <div class="grid-2 mt-3">
         <div class="card"><div class="card-header"><div class="fw-extrabold">الطلبات المفتوحة حسب مرحلة الاعتماد</div></div><div class="card-body">
           ${stageCounts.map((x, i) => `<div class="adx-bar"><span>${i + 1}. ${esc(x.w.label)}</span><div><i style="width:${Math.round(x.n * 100 / maxStage)}%"></i></div><b>${x.n}</b></div>`).join('')}
+          ${peerStageCounts.length ? `<div class="adx-subhead"><i class="fas fa-people-group"></i> مسار إرشاد الأقران</div>${peerStageCounts.map((x, i) => `<div class="adx-bar"><span>${i + 1}. ${esc(x.w.label)}</span><div><i style="width:${Math.round(x.n * 100 / maxStage)}%"></i></div><b>${x.n}</b></div>`).join('')}` : ''}
         </div></div>
         <div class="card"><div class="card-header"><div class="fw-extrabold">الطلبات حسب النموذج</div></div><div class="card-body">
           ${forms.length ? forms.map(([k, n]) => `<div class="adx-bar"><span>${esc(k)}</span><div><i style="width:${Math.round(n * 100 / maxForm)}%"></i></div><b>${n}</b></div>`).join('') : '<div class="text-muted text-sm">لا توجد طلبات في هذا الترم</div>'}

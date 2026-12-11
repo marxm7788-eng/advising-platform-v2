@@ -10,6 +10,7 @@ window.FOS_RBAC = {
     { id: 'study-plan', label: 'الخطط الدراسية', group: 'طالب' },
     { id: 'gpa-calc', label: 'حاسبة المعدل', group: 'طالب' },
     { id: 'talent-program', label: 'برنامج دعم الموهوبين', group: 'طالب' },
+    { id: 'peer-directory', label: 'دليل مرشدي الأقران', group: 'طالب' },
     { id: 'forms-list', label: 'النماذج والطلبات', group: 'طالب' },
     { id: 'my-requests', label: 'طلباتي', group: 'طالب' },
     { id: 'services', label: 'خدمات إلكترونية', group: 'طالب' },
@@ -58,7 +59,7 @@ window.FOS_RBAC = {
       nameAr: 'طالب',
       system: true,
       color: '#0d9488',
-      pages: ['student-dashboard','student-profile','study-plan','gpa-calc','talent-program','forms-list','my-requests','requests-all','services','student-voice','conversations','notifications'],
+      pages: ['student-dashboard','student-profile','study-plan','gpa-calc','talent-program','peer-directory','forms-list','my-requests','requests-all','services','student-voice','conversations','notifications'],
       actions: {
         'forms.submit': true, 'requests.view': true,
         'students.view': false, 'students.edit': false, 'students.create': false,
@@ -72,7 +73,7 @@ window.FOS_RBAC = {
       nameAr: 'مرشد أكاديمي',
       system: true,
       color: '#2563eb',
-      pages: ['staff-inbox','requests-all','students-search','support-cases','conversations','notifications'],
+      pages: ['staff-inbox','requests-all','peer-directory','students-search','support-cases','conversations','notifications'],
       actions: {
         'students.view': true, 'students.edit': false, 'students.create': false,
         'requests.view': true, 'requests.approve': true, 'requests.reject': true, 'requests.delete': false,
@@ -86,7 +87,7 @@ window.FOS_RBAC = {
       nameAr: 'منسق الإرشاد بالقسم',
       system: true,
       color: '#7c3aed',
-      pages: ['staff-inbox','requests-all','students-search','support-cases','conversations','notifications'],
+      pages: ['staff-inbox','requests-all','peer-directory','students-search','support-cases','conversations','notifications'],
       actions: {
         'students.view': true, 'students.edit': false, 'students.create': false,
         'requests.view': true, 'requests.approve': true, 'requests.reject': true, 'requests.delete': false,
@@ -100,7 +101,7 @@ window.FOS_RBAC = {
       nameAr: 'مدير وحدة الإرشاد',
       system: true,
       color: '#ea580c',
-      pages: ['staff-inbox','requests-all','students-search','students-mgmt','support-cases','conversations','periods','assignments','notifications'],
+      pages: ['staff-inbox','requests-all','peer-directory','students-search','students-mgmt','support-cases','conversations','periods','assignments','notifications'],
       actions: {
         'students.view': true, 'students.edit': true, 'students.create': false,
         'requests.view': true, 'requests.approve': true, 'requests.reject': true, 'requests.delete': false,
@@ -114,7 +115,7 @@ window.FOS_RBAC = {
       nameAr: 'وكيل الكلية لشؤون التعليم والطلاب',
       system: true,
       color: '#be185d',
-      pages: ['staff-inbox','requests-all','students-search','students-mgmt','support-cases','conversations','dean-dashboard','periods','notifications'],
+      pages: ['staff-inbox','requests-all','peer-directory','students-search','students-mgmt','support-cases','conversations','dean-dashboard','periods','notifications'],
       actions: {
         'students.view': true, 'students.edit': true, 'students.create': false,
         'requests.view': true, 'requests.approve': true, 'requests.reject': true, 'requests.delete': false,
@@ -128,7 +129,7 @@ window.FOS_RBAC = {
       nameAr: 'شؤون الطلاب',
       system: true,
       color: '#0891b2',
-      pages: ['staff-inbox','requests-all','students-search','support-cases','conversations','export-print','notifications'],
+      pages: ['ss-desk','staff-inbox','requests-all','students-search','support-cases','conversations','export-print','notifications'],
       actions: {
         'students.view': true, 'students.edit': false, 'students.create': false,
         'requests.view': true, 'requests.approve': true, 'requests.reject': true, 'requests.delete': false,
@@ -142,10 +143,66 @@ window.FOS_RBAC = {
       nameAr: 'عميد الكلية',
       system: true,
       color: '#0f172a',
-      pages: ['dean-dashboard','staff-inbox','requests-all','students-mgmt','students-search','support-cases','conversations','periods','assignments','voice-dean','notifications'],
+      pages: ['dean-dashboard','staff-inbox','requests-all','peer-directory','students-mgmt','students-search','support-cases','conversations','periods','assignments','voice-dean','notifications'],
       actions: {
         'students.view': true, 'students.edit': true, 'students.create': true,
         'requests.view': true, 'requests.approve': true, 'requests.reject': true, 'requests.delete': true,
+        'forms.submit': false, 'export.pdf': true,
+        'users.manage': false, 'roles.manage': false,
+        'periods.manage': true, 'assignments.manage': true
+      }
+    },
+    {
+      id: 'peer_advisor',
+      nameAr: 'مرشد زميل (إرشاد أقران)',
+      system: true,
+      color: '#8b5cf6',
+      pages: ['staff-inbox','requests-all','peer-directory','students-search','conversations','notifications'],
+      actions: {
+        'students.view': true, 'students.edit': false, 'students.create': false,
+        'requests.view': true, 'requests.approve': true, 'requests.reject': true, 'requests.delete': false,
+        'forms.submit': false, 'export.pdf': false,
+        'users.manage': false, 'roles.manage': false,
+        'periods.manage': false, 'assignments.manage': false
+      }
+    },
+    {
+      id: 'peer_coordinator',
+      nameAr: 'منسق إرشاد الأقران بالقسم',
+      system: true,
+      color: '#7c3aed',
+      pages: ['staff-inbox','requests-all','peer-directory','students-search','support-cases','conversations','notifications'],
+      actions: {
+        'students.view': true, 'students.edit': false, 'students.create': false,
+        'requests.view': true, 'requests.approve': true, 'requests.reject': true, 'requests.delete': false,
+        'forms.submit': false, 'export.pdf': false,
+        'users.manage': false, 'roles.manage': false,
+        'periods.manage': false, 'assignments.manage': false
+      }
+    },
+    {
+      id: 'dept_head',
+      nameAr: 'رئيس القسم',
+      system: true,
+      color: '#0e7490',
+      pages: ['staff-inbox','requests-all','peer-directory','students-search','students-mgmt','support-cases','conversations','notifications'],
+      actions: {
+        'students.view': true, 'students.edit': true, 'students.create': false,
+        'requests.view': true, 'requests.approve': true, 'requests.reject': true, 'requests.delete': false,
+        'forms.submit': false, 'export.pdf': true,
+        'users.manage': false, 'roles.manage': false,
+        'periods.manage': false, 'assignments.manage': false
+      }
+    },
+    {
+      id: 'peer_director',
+      nameAr: 'مدير إرشاد الأقران',
+      system: true,
+      color: '#ea580c',
+      pages: ['staff-inbox','requests-all','peer-directory','students-search','students-mgmt','support-cases','conversations','periods','assignments','notifications'],
+      actions: {
+        'students.view': true, 'students.edit': true, 'students.create': false,
+        'requests.view': true, 'requests.approve': true, 'requests.reject': true, 'requests.delete': false,
         'forms.submit': false, 'export.pdf': true,
         'users.manage': false, 'roles.manage': false,
         'periods.manage': true, 'assignments.manage': true
@@ -156,7 +213,7 @@ window.FOS_RBAC = {
       nameAr: 'مدير النظام',
       system: true,
       color: '#dc2626',
-      pages: ['dean-dashboard','staff-inbox','requests-all','students-mgmt','students-search','support-cases','conversations','periods','assignments','users-mgmt','roles-mgmt','imports','local-backup','talent-admin','faculty-management','talent-program','voice-dean','voice-admin','student-voice','export-print','study-plan', 'notifications'],
+      pages: ['dean-dashboard','staff-inbox','requests-all','peer-directory','students-mgmt','students-search','support-cases','conversations','periods','assignments','users-mgmt','roles-mgmt','imports','local-backup','talent-admin','faculty-management','talent-program','voice-dean','voice-admin','student-voice','export-print','study-plan', 'notifications'],
       actions: {
         'students.view': true, 'students.edit': true, 'students.create': true,
         'requests.view': true, 'requests.approve': true, 'requests.reject': true, 'requests.delete': true,

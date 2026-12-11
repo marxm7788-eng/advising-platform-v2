@@ -889,9 +889,13 @@
       coordinator: 'staff-inbox',
       manager: 'staff-inbox',
       vice: 'staff-inbox',
-      affairs: 'staff-inbox',
+      affairs: 'ss-desk',
       dean: 'dean-dashboard',
-      admin: 'admin-dashboard'
+      admin: 'admin-dashboard',
+      peer_advisor: 'staff-inbox',
+      peer_coordinator: 'staff-inbox',
+      dept_head: 'staff-inbox',
+      peer_director: 'staff-inbox'
     };
     const pick = preferred[currentUser.role] || 'student-dashboard';
     if (canPage(pick)) return pick;
@@ -1050,6 +1054,7 @@
       'ss-desk': () => window.StudentServices && StudentServices.renderApp('ss-desk'),
       'talent-program': () => window.TalentProgram && TalentProgram.renderStudent(),
       'talent-admin': () => window.TalentProgram && TalentProgram.renderAdmin(),
+      'peer-directory': () => window.PeerDirectory && PeerDirectory.render(),
       'faculty-management': () => window.FacultyManagement && FacultyManagement.render(),
       'local-backup': () => window.LocalBackup && LocalBackup.render(),
       'student-dashboard': renderStudentDashboard,
@@ -1108,6 +1113,7 @@
       'transcripts': 'رفع السجلات الدراسية',
       'ss-new': 'تقديم طلب (طلاب وخريجين)', 'ss-track': 'متابعة طلب', 'ss-desk': 'إدارة طلبات الطلاب والخريجين',
       'talent-program': 'برنامج دعم الموهوبين', 'talent-admin': 'إدارة دعم الموهوبين',
+      'peer-directory': 'دليل مرشدي الأقران',
       'local-backup': 'نسخ البيانات واستعادتها',
       'users-mgmt': 'المستخدمون والصلاحيات', 'roles-mgmt': 'الأدوار والصلاحيات', 'export-print': 'تصدير وطباعة',
       'student-voice': 'صوت الطالب', 'voice-dean': 'استمع للطلاب', 'voice-admin': 'إدارة صوت الطالب'
@@ -4347,22 +4353,31 @@ ${coverPage}${pages}
   }
 
 
-  function wfLevel(role) {
-    if (role === 'admin') return S.workflow.length - 1;
-    return S.workflow.findIndex(w => w.role === role);
+  /* Round 10 — مسار الاعتماد حسب نوع الطلب: طلبات إرشاد الأقران تسلك مسار
+     الأقران (مرشد زميل ← منسق أقران ← رئيس قسم ← مدير أقران ← وكيل ← عميد)،
+     وكل الطلبات الأخرى تسلك المسار الأكاديمي. قاعدة الجهة الأعلى تعمل في
+     المسارين بنفس المحرك (انظر process). */
+  function wfOf(r) { return (r && r.type === 'peer' && S.peerWorkflow) ? S.peerWorkflow : S.workflow; }
+  function wfLevel(role, wf) {
+    const w = wf || S.workflow;
+    if (role === 'admin') return w.length - 1;
+    /* توافق قديم: المرشد الأكاديمي يشرف على الخطوة الأولى من طلبات الأقران
+       (يُسند المرشد الزميل) — يبقى قادراً على اعتمادها كما كان قبل الجولة 10. */
+    if (role === 'advisor' && w === S.peerWorkflow) return 0;
+    return w.findIndex(x => x.role === role);
   }
-  function wfLabel(i) { return S.workflow[i] ? S.workflow[i].label : ''; }
+  function wfLabel(i, wf) { const w = wf || S.workflow; return w[i] ? w[i].label : ''; }
   function statusInfo(r) {
     if (r.status === 'rejected') return { label: 'مرفوض', cls: 'badge-red' };
     if (r.status === 'executed') return { label: r.finalBy ? 'اعتمده ' + r.finalBy : 'تم الاعتماد', cls: 'badge-green' };
-    const step = S.workflow[r.currentStep];
+    const step = wfOf(r)[r.currentStep];
     return step ? { label: 'لدى: ' + step.label, cls: 'badge-blue' } : { label: 'قيد المعالجة', cls: 'badge-amber' };
   }
 
   function progressHTML(r) {
     const skipped = {};
     (r.skipped || []).forEach(x => { skipped[x.key] = x; });
-    const steps = [{ label: 'تقديم', key: '_s' }, ...S.workflow.map(w => ({ label: w.label, key: w.key }))];
+    const steps = [{ label: 'تقديم', key: '_s' }, ...wfOf(r).map(w => ({ label: w.label, key: w.key }))];
     let h = '<div class="steps">';
     steps.forEach((s0, i) => {
       let cls = 'pending';
@@ -4424,9 +4439,10 @@ ${coverPage}${pages}
   }
   function canAction(r) {
     if (r.status === 'rejected' || r.status === 'executed') return false;
-    const step = S.workflow[r.currentStep];
+    const wf = wfOf(r);
+    const step = wf[r.currentStep];
     if (!step) return false;
-    const me = wfLevel(currentUser.role);
+    const me = wfLevel(currentUser.role, wf);
     if (me < 0 || me < r.currentStep) return false;
     if (currentUser.role === 'advisor') return advisorMatches(r, currentUser);
     return true;
@@ -4503,7 +4519,7 @@ ${coverPage}${pages}
         <span class="badge ${st.cls}">${st.label}</span>
       </div>
       ${progressHTML(r)}
-      ${(r.skipped && r.skipped.length) ? `<div class="alert alert-info mt-3"><i class="fas fa-circle-info"></i> ${r.skipped[0].reason === 'reject' ? 'رفضت جهة أعلى' : 'وافقت جهة أعلى'} (${arEsc(r.skipped[0].by || '')}${r.skipped[0].byLabel ? ' — ' + arEsc(r.skipped[0].byLabel) : ''}) ${r.skipped[0].reason === 'reject' ? 'الطلب، فأُلغيت الخطوات الأدنى المعلّقة' : 'هذا الطلب مباشرة، فأُلغي المطلوب من'}: ${r.skipped.map(x => arEsc(wfLabel(S.workflow.findIndex(w => w.key === x.key)))).join('، ')}.</div>` : ''}
+      ${(r.skipped && r.skipped.length) ? `<div class="alert alert-info mt-3"><i class="fas fa-circle-info"></i> ${r.skipped[0].reason === 'reject' ? 'رفضت جهة أعلى' : 'وافقت جهة أعلى'} (${arEsc(r.skipped[0].by || '')}${r.skipped[0].byLabel ? ' — ' + arEsc(r.skipped[0].byLabel) : ''}) ${r.skipped[0].reason === 'reject' ? 'الطلب، فأُلغيت الخطوات الأدنى المعلّقة' : 'هذا الطلب مباشرة، فأُلغي المطلوب من'}: ${r.skipped.map(x => arEsc(wfLabel(wfOf(r).findIndex(w => w.key === x.key), wfOf(r)))).join('، ')}.</div>` : ''}
       <div class="grid-3 mt-3 text-sm">
         <div><span class="text-muted">الطالب:</span> <b>${arEsc(r.studentName)}</b></div>
         <div><span class="text-muted">الكود:</span> <b>${arEsc(r.studentCode)}</b></div>
@@ -4547,8 +4563,9 @@ ${coverPage}${pages}
     if (!r) return toast('الطلب غير موجود', 'err');
     if (!canViewRequest(r)) return toast('هذا الطلب ليس ضمن نطاقك', 'err');
     if (!canAction(r)) return toast('لا يلزم اعتماد منك على هذا الطلب', 'err');
-    const step = S.workflow[r.currentStep];
-    const me = wfLevel(currentUser.role);
+    const wf = wfOf(r);
+    const step = wf[r.currentStep];
+    const me = wfLevel(currentUser.role, wf);
     const roleLabel = roleName(currentUser.role);
     const nowIso = new Date().toISOString();
     /* Round 6 — قاعدة موافقة الجهة الأعلى تلغي دور الجهة الأدنى:
@@ -4556,7 +4573,7 @@ ${coverPage}${pages}
        الخطوات وتُسجَّل كـ"تم تجاوزه بموافقة جهة أعلى" مع اسم من وافق ووقته. */
     const pendingLower = [];
     if (me > r.currentStep) {
-      for (let i = r.currentStep; i < me; i++) pendingLower.push({ key: S.workflow[i].key, by: currentUser.name, byRole: currentUser.role, byLabel: roleLabel, at: nowIso, reason: action === 'reject' ? 'reject' : 'approve' });
+      for (let i = r.currentStep; i < me; i++) pendingLower.push({ key: wf[i].key, by: currentUser.name, byRole: currentUser.role, byLabel: roleLabel, at: nowIso, reason: action === 'reject' ? 'reject' : 'approve' });
     }
     if (pendingLower.length) r.skipped = [...(r.skipped || []), ...pendingLower];
     if (!r.history) r.history = [];
@@ -4572,18 +4589,18 @@ ${coverPage}${pages}
     } else {
       // اعتماد جهة أعلى يلغي المطلوب من الجهات الأدنى في المسار (سُجّل أعلاه في r.skipped)
       r.approvals = r.approvals || [];
-      r.approvals.push({ key: S.workflow[me].key, by: currentUser.name, role: currentUser.role, at: new Date().toISOString() });
-      if (me >= S.workflow.length - 1) {
+      r.approvals.push({ key: wf[me].key, by: currentUser.name, role: currentUser.role, at: new Date().toISOString() });
+      if (me >= wf.length - 1) {
         r.status = 'executed';
         r.finalBy = roleLabel;
-        r.currentStep = S.workflow.length;
+        r.currentStep = wf.length;
         r.history[r.history.length - 1].action = 'execute';
         await notifyStudent(`تم اعتماد طلبك (${r.formTitle}) نهائيًا من ${roleLabel}`, { title: 'تم اعتماد الطلب', type: 'success', link: 'my-requests' });
       } else {
         r.currentStep = me + 1;
-        r.status = 'pending_' + S.workflow[r.currentStep].key;
-        await notifyStudent(`تم اعتماد طلبك (${r.formTitle}) من ${roleLabel} وانتقل إلى: ${S.workflow[r.currentStep].label}`, { title: 'اعتماد الطلب', type: 'success', link: 'my-requests' });
-        const next = S.workflow[r.currentStep];
+        r.status = 'pending_' + wf[r.currentStep].key;
+        await notifyStudent(`تم اعتماد طلبك (${r.formTitle}) من ${roleLabel} وانتقل إلى: ${wf[r.currentStep].label}`, { title: 'اعتماد الطلب', type: 'success', link: 'my-requests' });
+        const next = wf[r.currentStep];
         const targets = load('users', []).filter(u => u.role === next.role);
         for (const u of targets) await notifyUser(u.username, `طلب بانتظار اعتمادك: ${r.formTitle} — ${r.studentName}`, { title: 'طلب للمراجعة', type: 'info' });
       }
@@ -4591,7 +4608,7 @@ ${coverPage}${pages}
       if (pendingLower.length) {
         const users = load('users', []);
         for (const sk of pendingLower) {
-          const lowRole = S.workflow.find(w => w.key === sk.key)?.role;
+          const lowRole = wf.find(w => w.key === sk.key)?.role;
           const lowUsers = users.filter(u => u.role === lowRole && (lowRole !== 'advisor' || !r.advisorUsername || u.username === r.advisorUsername));
           for (const u of lowUsers) await notifyUser(u.username, `${roleLabel} اعتمد الطلب (${r.formTitle} — ${r.studentName}) مباشرة، ولا يلزم إجراء منك.`, { title: 'اعتماد من جهة أعلى', type: 'info' });
         }
@@ -4601,7 +4618,7 @@ ${coverPage}${pages}
     /* Round 6: حفظ التجاوز في قاعدة البيانات — صف سجل لكل خطوة متجاوَزة
        (action: 'skip') + الخطوات المتجاوَزة داخل request_metadata حتى تظهر
        بعد إعادة التحميل؛ وإلا ضاع التجاوز مع أول تحديث للصفحة. */
-    const skipHistory = pendingLower.map(sk => ({ step: sk.key, by: sk.by, role: sk.byRole, action: 'skip', note: (S.workflow.find(w => w.key === sk.key)?.label || sk.key) + (action === 'reject' ? ' — أُلغيت لرفض الطلب من جهة أعلى' : ' — تم التجاوز بموافقة جهة أعلى'), at: sk.at }));
+    const skipHistory = pendingLower.map(sk => ({ step: sk.key, by: sk.by, role: sk.byRole, action: 'skip', note: (wf.find(w => w.key === sk.key)?.label || sk.key) + (action === 'reject' ? ' — أُلغيت لرفض الطلب من جهة أعلى' : ' — تم التجاوز بموافقة جهة أعلى'), at: sk.at }));
     if (window.DB && DB.isOnline()) {
       const patch = { status: r.status, currentStep: r.currentStep };
       if (pendingLower.length) patch.requestMetadata = { ...(r.requestMetadata || {}), skipped: r.skipped };
@@ -4694,11 +4711,17 @@ ${coverPage}${pages}
     ];
     document.getElementById('dean-stats').innerHTML = metrics.map(m => `<button type="button" class="dean-metric ${m.tone}" onclick="App.navigate('${m.action}')"><span class="dean-metric-icon"><i class="fas ${m.icon}"></i></span><span class="dean-metric-label">${m.label}</span><strong>${m.value}</strong><small>${m.hint}</small></button>`).join('');
 
-    const openByStage = S.workflow.map(step => ({...step, count: pending.filter(r => r.status === 'pending_' + step.key).length}));
-    document.getElementById('dean-stage-list').innerHTML = openByStage.length ? openByStage.map((step, i) => {
+    const openByStage = S.workflow.map(step => ({...step, count: pending.filter(r => r.status === 'pending_' + step.key && r.type !== 'peer').length}));
+    const openByPeerStage = (S.peerWorkflow || []).map(step => ({...step, count: pending.filter(r => r.status === 'pending_' + step.key && r.type === 'peer').length}));
+    const peerStageRows = openByPeerStage.map((step, i) => {
       const pct = pending.length ? Math.round(step.count * 100 / pending.length) : 0;
       return `<button type="button" class="dean-stage-row" onclick="App.navigate('staff-inbox')"><span class="dean-stage-number">${String(i + 1).padStart(2, '0')}</span><span class="dean-stage-name">${esc(step.label)}</span><span class="dean-stage-track"><i style="width:${pct}%"></i></span><b>${step.count}</b></button>`;
-    }).join('') : '<div class="dean-empty">لا توجد مراحل اعتماد مهيأة.</div>';
+    }).join('');
+    document.getElementById('dean-stage-list').innerHTML = (openByStage.length ? openByStage.map((step, i) => {
+      const pct = pending.length ? Math.round(step.count * 100 / pending.length) : 0;
+      return `<button type="button" class="dean-stage-row" onclick="App.navigate('staff-inbox')"><span class="dean-stage-number">${String(i + 1).padStart(2, '0')}</span><span class="dean-stage-name">${esc(step.label)}</span><span class="dean-stage-track"><i style="width:${pct}%"></i></span><b>${step.count}</b></button>`;
+    }).join('') : '<div class="dean-empty">لا توجد مراحل اعتماد مهيأة.</div>')
+    + (peerStageRows ? `<div class="dean-subhead mt-3"><i class="fas fa-people-group"></i> مسار إرشاد الأقران</div>${peerStageRows}` : '');
 
     const atRisk = academic.rows.filter(s => s.gpa !== null && s.gpa !== '' && Number.isFinite(Number(s.gpa)) && Number(s.gpa) >= 0 && Number(s.gpa) < 2).sort((a,b) => Number(a.gpa)-Number(b.gpa)).slice(0,5);
     document.getElementById('dean-risk-list').innerHTML = atRisk.length ? atRisk.map(s => `<button type="button" class="dean-risk-row" onclick="App.navigate('students-search')"><span class="dean-risk-avatar"><i class="fas fa-user"></i></span><span class="dean-risk-info"><b>${esc(s.name || s.full_name || 'طالب')}</b><small>كود ${esc(s.code || s.username || '—')} · ${esc(s.program || 'البرنامج غير محدد')}</small></span><span class="dean-gpa">${Number(s.gpa).toFixed(2)}<small>معدل</small></span></button>`).join('') : '<div class="dean-empty"><i class="fas fa-circle-check"></i><span>لا توجد حالات تعثر مسجلة حاليًا.</span></div>';
@@ -5599,7 +5622,7 @@ ${coverPage}${pages}
     toggleFormsCategory, addDropContinueFromInstructions, addDropBack,
     addAddDropRow: addDropRow, onAddDropCoursePick, removeAddDropRow, updateAddDropProgramVisibility,
     addDropValidateData, addDropValidateCourses, updateAddDropPrograms, submitAddDrop, saveAddDropDraft, printAddDropRequest, printAddDropCurrent,
-    viewRequest, process, goBackDetail, loadStore: load, saveStore: save, statusInfo, progressHTML, canAction, canViewRequest, wfLevel, notifyRoute, roleName, loadRoles,
+    viewRequest, process, goBackDetail, loadStore: load, saveStore: save, statusInfo, progressHTML, canAction, canViewRequest, wfLevel, wfOf, notifyRoute, roleName, loadRoles,
     addGPARow, updateGPAPreview, gpaSetMode, gpaExcelPick, gpaExcelApply, gpaExcelClear, gpaSelectSection, gpaSelectProgram, gpaAddTerm, gpaRemoveTerm, gpaTermChange, gpaDraftChange, gpaCommitCourse, gpaRemoveCourse, gpaAddAcademicYear, gpaRemoveAcademicYear,
     togglePeriod, assignOne, bulkAssign,
     changePassword, doStudentSearch, showStudentDetail, exportPDF,

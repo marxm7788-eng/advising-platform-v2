@@ -56,6 +56,7 @@
       title: 'الخدمات والتواصل', sub: 'خدمات الكلية والبرامج ورسالتك للعميد', icon: 'fa-headset',
       tabs: () => !isStudent() ? [] : [
         { view: 'services', label: 'خدمات إلكترونية', icon: 'fa-globe' },
+        { view: 'peer-directory', label: 'دليل مرشدي الأقران', icon: 'fa-people-group' },
         { view: 'talent-program', label: 'برنامج الموهوبين', icon: 'fa-star' },
         { view: 'voice-dean', label: 'رسالة للعميد', icon: 'fa-paper-plane' }
       ]
@@ -66,6 +67,7 @@
         const t = [];
         if (canPage('students-mgmt')) t.push({ view: 'students-mgmt', label: 'سجل الطلاب', icon: 'fa-user-graduate' });
         t.push({ view: 'students-search', label: 'بحث شامل عن مستخدم', icon: 'fa-magnifying-glass' });
+        if (canPage('peer-directory')) t.push({ view: 'peer-directory', label: 'دليل مرشدي الأقران', icon: 'fa-people-group' });
         if (canPage('support-cases')) t.push({ view: 'support-cases', label: 'دعم المتعثرين', icon: 'fa-heart-pulse' });
         return t;
       }

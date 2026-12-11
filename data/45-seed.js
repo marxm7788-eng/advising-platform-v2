@@ -127,6 +127,20 @@ window.FOS_SEED = {
     { key: 'dean', role: 'dean', label: 'العميد' }
   ],
 
+  /* Round 10 — مسار إرشاد الأقران: مرشد زميل ← منسق إرشاد الأقران بالقسم ←
+     رئيس القسم ← مدير إرشاد الأقران ← وكيل الكلية ← العميد. يُستخدم لطلبات
+     النوع peer فقط؛ المسار الأكاديمي أعلاه يبقى لطلبات الإرشاد الأكاديمي.
+     قاعدة الجهة الأعلى (موافقة جهة أعلى تلغي الخطوات الأدنى المعلّقة) تعمل
+     في المسارين بنفس المحرك. */
+  peerWorkflow: [
+    { key: 'peer_advisor', role: 'peer_advisor', label: 'المرشد الزميل' },
+    { key: 'peer_coordinator', role: 'peer_coordinator', label: 'منسق إرشاد الأقران بالقسم' },
+    { key: 'dept_head', role: 'dept_head', label: 'رئيس القسم' },
+    { key: 'peer_director', role: 'peer_director', label: 'مدير إرشاد الأقران' },
+    { key: 'vice', role: 'vice', label: 'وكيل الكلية' },
+    { key: 'dean', role: 'dean', label: 'العميد' }
+  ],
+
   services: [
     { id: 'zad', title: 'منصة زاد', desc: 'التسجيل الإلكتروني وسداد الرسوم والتشعيب', url: 'http://zadsci.sohag-univ.edu.eg/Zad.aspx', icon: 'fa-laptop' },
     { id: 'guides', title: 'دليل الطالب', desc: 'دليل الطالب 2023/2024 ودليل الإجراءات', icon: 'fa-book' },
