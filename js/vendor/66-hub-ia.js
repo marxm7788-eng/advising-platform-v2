@@ -180,6 +180,12 @@
     refreshNavCount();
   }
 
+  /* Round 12: آخر عدد شارة محسوب من الخادم (يُعيد refreshNavCount رسمه
+     بعد أي إعادة بناء للشريط)، وآخر عرض زامنته navigate المحلية (ليتخطّى
+     غلاف App.navigate المزامنة المكررة). */
+  let lastServerBadge = null;
+  let lastSyncView = '';
+
   async function refreshServerCounts() {
     /* Round 6: عدّادات تبويبات الموظفين من قاعدة البيانات في وضع الخادم —
        العدّادات المحلية تكون صفراً هناك فتخفي الطلبات المعلّقة. */
@@ -205,15 +211,12 @@
       const newN = svc.filter(r => r.status === 'new').length;
       setTab('staff-inbox', openN);
       setTab('ss-desk', newN);
-      const item = document.querySelector('.nav-item[data-view="hub-requests"]');
-      if (item && role() !== 'student') {
-        const n = openN + newN;
-        let badge = item.querySelector('.nav-count');
-        if (n) {
-          if (!badge) { badge = document.createElement('span'); badge.className = 'nav-count'; item.appendChild(badge); }
-          badge.textContent = n;
-        } else if (badge) badge.remove();
-      }
+      /* Round 12: نحفظ العدد ويعيد refreshNavCount رسم الشارة — كاتب واحد
+         للشارة (كان كاتبان يتصارعان في Round 11)، فيبقى العدد بعد أي إعادة
+         بناء للشريط. التعريف كما في Round 11: مفتوحة ضمن النطاق بلا موهوبين
+         + خدمات جديدة؛ يساوي «مفتوحة» في الصندوق للمرشد (3 في البيانات الحية). */
+      lastServerBadge = (role() !== 'student') ? (openN + newN) : null;
+      refreshNavCount();
     } catch (_) { /* تجاهل — تبقى العدّادات المحلية */ }
   }
 
@@ -221,8 +224,19 @@
     const item = document.querySelector('.nav-item[data-view="hub-requests"]');
     if (!item || isStudent()) return;
     /* Round 11: في وضع الخادم العدّادات المحلية (بذور العرض) تكتب فوق شارة
-       قاعدة البيانات فتتأرجح 2 ← 3؛ المصدر الوحيد للشارة هناك refreshServerCounts. */
-    if (window.DB && DB.isOnline && DB.isOnline()) return;
+       قاعدة البيانات فتتأرجح 2 ← 3؛ المصدر الوحيد للعدد هناك refreshServerCounts.
+       Round 12: لكن الشارة نفسها تُرسم هنا من العدد المحفوظ (lastServerBadge)
+       — وإلا لا يرسمها أحد أبداً بعد الدخول، وتبقى مختفية رغم وصول العدّادات. */
+    if (window.DB && DB.isOnline && DB.isOnline()) {
+      if (lastServerBadge == null) return;
+      const n = lastServerBadge;
+      let badge = item.querySelector('.nav-count');
+      if (n) {
+        if (!badge) { badge = document.createElement('span'); badge.className = 'nav-count'; item.appendChild(badge); }
+        badge.textContent = n;
+      } else if (badge) badge.remove();
+      return;
+    }
     const n = pendingAll();
     let badge = item.querySelector('.nav-count');
     if (n) {
@@ -276,6 +290,9 @@
     refreshCounts(key);
     refreshServerCounts();
     if (viewId === 'requests-all') renderUnified();
+    /* Round 12: سجّل آخر مزامنة ليتخطّاها غلاف App.navigate دون قراءة
+       مكررة من قاعدة البيانات. */
+    lastSyncView = viewId;
   }
 
   function open(key) {
@@ -633,7 +650,9 @@
       let id = viewId;
       if (id === 'my-requests' && isStudent() && canPage('requests-all')) id = 'requests-all';
       const out = orig.call(this, id, push);
-      try { sync(id); setTitle(id); pruneTabs(); } catch (_) { /* تجاهل */ }
+      /* Round 12: navigate المحلية زامنت المساحة فعلاً (بما فيها عدّادات
+         الخادم)؛ المزامنة هنا مكررة فتضاعف قراءات قاعدة البيانات. */
+      try { if (lastSyncView !== id) sync(id); setTitle(id); pruneTabs(); } catch (_) { /* تجاهل */ }
       return out;
     };
     a.__hubNav = true;

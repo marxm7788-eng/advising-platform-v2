@@ -1068,17 +1068,24 @@
     if (el) el.classList.remove('hidden');
     /* Round 11: الصفحة المنقولة داخل مساحة (hub) تبقى مخفية إن كان مضيف المساحة
        مخفياً — إزالة hidden عن الصفحة وحدها لا تكفي (سبب الفراغ عند الدخول).
-       يُظهر المضيف ويُزامَن عبر FOSHub.sync عندما لا يكون غلاف التنقّل مركّباً
-       بعد؛ الغلاف نفسه يزامن بعد ذلك. */
+       Round 12: المزامنة الكاملة (تبويبات/ألواح/عدّادات) في الاستدعاء التالي
+       مباشرة، لكل مسارات التنقّل. */
     if (el && el.closest) {
       try {
         const host = el.closest('.view[data-hub]');
-        if (host && host !== el) {
-          host.classList.remove('hidden');
-          if (!(window.App && window.App.__hubNav) && window.FOSHub && FOSHub.sync) FOSHub.sync(viewId);
-        }
+        if (host && host !== el) host.classList.remove('hidden');
       } catch (_) {}
     }
+    /* Round 12: مزامنة المساحات هنا دائماً — لا عند غياب الغلاف فقط.
+       مسارات التنقّل الداخلية (كتابة #صفحة في شريط العنوان، زر الرجوع،
+       الدخول بعد تسجيل الدخول، التنقّل بعد الاعتماد/الرفض) تستدعي
+       navigate المحلية مباشرة فتتجاوز غلاف App.navigate؛ وكان الشرط
+       القديم يتخطّى FOSHub.sync متى كان الغلاف مركّباً، فتبقى حالة
+       التبويبات والألواح على آخر صفحة (فراغ عند الدخول بـ #services
+       وتبويب الأقران يبدو مختاراً بلا محتوى) ولا تعمل عدّادات الخادم
+       (لا شارة طلبات عند الدخول). الغلاف يتخطّى المزامنة المكررة
+       عبر lastSyncView فلا تتضاعف قراءات قاعدة البيانات. */
+    try { if (window.FOSHub && FOSHub.sync) FOSHub.sync(viewId); } catch (_) {}
     document.getElementById('topbar-title').textContent = viewTitle(viewId);
     updateBackNav(viewId);
     window.PortalShell?.onNavigate(viewId);
