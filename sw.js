@@ -1,9 +1,9 @@
 /* Service worker — PWA app-shell cache (same-origin static files only). */
 /* Round 8: cache v2 — the bundled Supabase SDK + DB layer are now core shell files. */
-/* Round 10: cache v4 — 67-peer-directory.js (peer directory) + 39-talent-program.js
-   are now core shell files, and every Round 10 file changed, so the cache
-   version forces a fresh fetch for returning browsers. */
-const CACHE = 'fos-v2-shell-v4';
+/* Round 11: cache v6 — DB retry + dean stages + coordinator cards (28-db,
+   64-advising-ext, 65-advising-ext2, 17-design-system); the cache version
+   forces a fresh fetch for returning browsers. */
+const CACHE = 'fos-v2-shell-v6';
 const CORE = [
   './', 'index.html', '62-manifest.webmanifest', 'runtime-config.js',
   'css/17-design-system.css', 'css/18-landing.css', 'css/23-theme.css', 'css/26-glass.css', 'css/27-hubs.css',

@@ -197,7 +197,11 @@
           badge.textContent = n;
         } else if (badge) badge.remove();
       };
-      const openN = adv.filter(r => ['executed', 'rejected', 'cancelled'].indexOf(r.status) === -1).length;
+      /* Round 11: الشارة تطابق إحصاءات الصندوق — نفس النطاق (canViewRequest)
+         ونفس المجموعة (مفتوحة غير موهوبين، باستثناء المعتمد/المرفوض فقط كما
+         في الصندوق)؛ كان العدد يُحسب على كل الصفوف ثم يكتبه المحلي فوقه. */
+      const inScope = r => { try { return window.App && App.canViewRequest ? App.canViewRequest(r) : true; } catch (_) { return true; } };
+      const openN = adv.filter(r => r.type !== 'talent-registration' && inScope(r) && ['executed', 'rejected'].indexOf(r.status) === -1).length;
       const newN = svc.filter(r => r.status === 'new').length;
       setTab('staff-inbox', openN);
       setTab('ss-desk', newN);
@@ -216,6 +220,9 @@
   function refreshNavCount() {
     const item = document.querySelector('.nav-item[data-view="hub-requests"]');
     if (!item || isStudent()) return;
+    /* Round 11: في وضع الخادم العدّادات المحلية (بذور العرض) تكتب فوق شارة
+       قاعدة البيانات فتتأرجح 2 ← 3؛ المصدر الوحيد للشارة هناك refreshServerCounts. */
+    if (window.DB && DB.isOnline && DB.isOnline()) return;
     const n = pendingAll();
     let badge = item.querySelector('.nav-count');
     if (n) {
@@ -510,12 +517,19 @@
     if (r === 'student') {
       /* Round 5: حاسبة المعدل والخطط الدراسية في القسم الرئيسي مباشرة —
          لا تُخفى داخل «ملفي الأكاديمي». بياناتي تظل متاحة من زر القايمة السفلي. */
+      /* Round 11: القائمة الكاملة للطالب — كانت 5 عناصر فقط فاختفت منها
+         الإرشاد الأكاديمي ومتابعة الطلب والإشعارات والموهوبون ودليل الأقران. */
       return [
         { section: 'الرئيسية' },
         { id: 'student-dashboard', icon: 'fa-house', label: 'الرئيسية' },
         { hub: 'requests', icon: 'fa-file-lines', label: 'طلباتي وخدماتي' },
+        { id: 'forms-list', icon: 'fa-user-graduate', label: 'الإرشاد الأكاديمي' },
+        { id: 'ss-track', icon: 'fa-magnifying-glass', label: 'متابعة برقم طلب' },
         { id: 'gpa-calc', icon: 'fa-calculator', label: 'حاسبة المعدل' },
         { id: 'study-plan', icon: 'fa-sitemap', label: 'الخطط الدراسية' },
+        { id: 'peer-directory', icon: 'fa-people-group', label: 'دليل مرشدي الأقران' },
+        { id: 'talent-program', icon: 'fa-star', label: 'الموهوبون' },
+        { id: 'notifications', icon: 'fa-bell', label: 'الإشعارات' },
         { hub: 'support', icon: 'fa-headset', label: 'الخدمات والتواصل' }
       ];
     }
@@ -576,7 +590,7 @@
       const roles = raw ? JSON.parse(raw) : null;
       if (!Array.isArray(roles) || !roles.length) return;
       const extra = {
-        student: ['requests-all', 'study-plan', 'gpa-calc'],
+        student: ['requests-all', 'study-plan', 'gpa-calc', 'peer-directory'],
         advisor: ['requests-all'], dean: ['requests-all'], manager: ['requests-all'],
         coordinator: ['requests-all'], vice: ['requests-all'], affairs: ['requests-all'],
         admin: ['requests-all', 'study-plan', 'gpa-calc', 'imports', 'transcripts']
@@ -627,9 +641,13 @@
 
   function boot() {
     const a = App();
-    if (!a || !a.getCurrentUser || !a.getCurrentUser()) return;
-    allowHubPages();
+    if (!a) return;
+    /* Round 11: غلاف التنقّل يُركَّب فوراً دون انتظار تسجيل الدخول — كان
+       boot يتوقف مبكراً بلا مستخدم، فيعمل أول navigate بعد الدخول بالنسخة
+       الخام دون مزامنة المساحات (سبب فراغ الصفحة عند الدخول). */
     bootNavigate();
+    if (!a.getCurrentUser || !a.getCurrentUser()) return;
+    allowHubPages();
     build();
     pruneTabs();
     const nav = byId('sidebar-nav');

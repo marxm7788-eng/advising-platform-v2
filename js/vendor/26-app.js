@@ -239,6 +239,15 @@
         if (role.id === 'dean' && !cleaned.includes('voice-dean')) cleaned.push('voice-dean');
         if (cleaned.length !== role.pages.length || cleaned.some((id, i) => id !== role.pages[i])) { role.pages = cleaned; changed = true; }
       });
+      /* Round 11: دمج الصفحات الجديدة من تعريف الدور الافتراضي — الأدوار المحفوظة
+         قديماً (قبل إضافة صفحة مثل دليل مرشدي الأقران) تفتقدها فيبقى canPage
+         يرفضها رغم وجودها في التعريف؛ الآن تُضاف تلقائياً دون مسح أي تعديل. */
+      const defs = (window.FOS_RBAC && FOS_RBAC.defaultRoles) || [];
+      saved.forEach(role => {
+        const def = defs.find(d => d.id === role.id);
+        if (!def || !Array.isArray(def.pages) || !Array.isArray(role.pages)) return;
+        def.pages.forEach(p => { if (!role.pages.includes(p)) { role.pages.push(p); changed = true; } });
+      });
       if (changed) save('roles', saved);
       return saved;
     }
@@ -930,7 +939,9 @@
       { id: 'admin-dashboard', icon: 'fa-th-large', label: 'مركز مدير النظام' },
       { id: 'student-dashboard', icon: 'fa-home', label: 'القائمة الرئيسية' },
       { id: 'gpa-calc', icon: 'fa-calculator', label: 'حاسبة المعدل' },
+      { id: 'study-plan', icon: 'fa-sitemap', label: 'الخطط الدراسية' },
       { id: 'talent-program', icon: 'fa-star', label: 'برنامج دعم الموهوبين' },
+      { id: 'peer-directory', icon: 'fa-people-group', label: 'دليل مرشدي الأقران' },
       { section: 'وحدة الإرشاد الأكاديمي والخدمات الطلابية' },
       { id: 'forms-list', icon: 'fa-user-graduate', label: 'الإرشاد الأكاديمي' },
       { id: 'my-requests', icon: 'fa-list-check', label: 'طلباتي' },
@@ -940,6 +951,7 @@
       { id: 'support-cases', icon: 'fa-heart-pulse', label: 'دعم المتعثرين' },
       { id: 'voice-dean', icon: 'fa-ear-listen', label: 'استمع للطلاب' },
       { id: 'services', icon: 'fa-th-large', label: 'خدمات إلكترونية' },
+      { id: 'notifications', icon: 'fa-bell', label: 'الإشعارات' },
       { section: 'العمل' },
       { id: 'staff-inbox', icon: 'fa-inbox', label: 'صندوق الطلبات' },
       { id: 'students-search', icon: 'fa-search', label: 'البحث عن مستخدم' },
@@ -1028,8 +1040,10 @@
   }
 
   function navigate(viewId, push=true) {
-    /* Round 6 (أ): لا تبقى رسالة خطأ/تنبيه ظاهرة بعد الانتقال لصفحة أخرى */
+    /* Round 6 (أ): لا تبقى رسالة خطأ/تنبيه ظاهرة بعد الانتقال لصفحة أخرى.
+       Round 11: إلغاء مؤقّت الإخفاء أيضاً حتى لا يتداخل مع تنقّل لاحق. */
     const toastEl = document.getElementById('toast'); if (toastEl) toastEl.classList.remove('show');
+    if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
     if (viewId === 'academic-structure' || viewId === 'admin-settings') viewId = currentUser && currentUser.role === 'admin' ? 'admin-dashboard' : defaultView();
     if (viewId === 'settings') viewId = 'student-profile';
     const isDetail = viewId === 'request-detail' && currentUser && (canPage('my-requests') || canPage('staff-inbox') || canPage('dean-dashboard'));
@@ -1052,6 +1066,19 @@
     document.querySelectorAll('.view').forEach(v => v.classList.add('hidden'));
     const el = document.getElementById('view-' + viewId);
     if (el) el.classList.remove('hidden');
+    /* Round 11: الصفحة المنقولة داخل مساحة (hub) تبقى مخفية إن كان مضيف المساحة
+       مخفياً — إزالة hidden عن الصفحة وحدها لا تكفي (سبب الفراغ عند الدخول).
+       يُظهر المضيف ويُزامَن عبر FOSHub.sync عندما لا يكون غلاف التنقّل مركّباً
+       بعد؛ الغلاف نفسه يزامن بعد ذلك. */
+    if (el && el.closest) {
+      try {
+        const host = el.closest('.view[data-hub]');
+        if (host && host !== el) {
+          host.classList.remove('hidden');
+          if (!(window.App && window.App.__hubNav) && window.FOSHub && FOSHub.sync) FOSHub.sync(viewId);
+        }
+      } catch (_) {}
+    }
     document.getElementById('topbar-title').textContent = viewTitle(viewId);
     updateBackNav(viewId);
     window.PortalShell?.onNavigate(viewId);
@@ -5458,6 +5485,13 @@ ${coverPage}${pages}
     const v = (e.state && e.state.view) || (location.hash || '').replace('#','');
     if (v && currentUser) navigate(v, false);
   });
+  /* Round 11: كتابة #صفحة في شريط العنوان كانت لا تفعل شيئاً (لا مستمع
+     hashchange) فيظن المستخدم أن الرابط لا يعمل؛ الآن تنتقل فعلاً، وحارس
+     الدور في navigate يرفض الصفحات غير المتاحة ويعيد للرئيسية. */
+  window.addEventListener('hashchange', () => {
+    const v = (location.hash || '').replace('#', '');
+    if (v && currentUser && v !== currentView) navigate(v, false);
+  });
   // خلفيات المباني بالتناوب
   (function campusSlide() {
     const bg = document.getElementById('hero-bg');
@@ -5792,11 +5826,18 @@ ${coverPage}${pages}
   document.getElementById('transcript-input').onchange = onTranscript;
 
   renderLanding();
-  const session = loadSession();
-  if (session) {
-    currentUser = saveSession(session); /* تنظيف كلمة المرور من الجلسة */
-    enterApp();
-  }
+  /* Round 11: استعادة الجلسة بعد اكتمال تحميل كل السكربتات — كان enterApp يعمل
+     أثناء تقييم هذا الملف، قبل تحميل AdvExt وFOSHub، فيُبنى الشريط بالكتالوج
+     المسطّح ويُفتح الصندوق بالعارض القديم. DOMContentLoaded يضمن وجودهما. */
+  const restoreSession = () => {
+    const session = loadSession();
+    if (session) {
+      currentUser = saveSession(session); /* تنظيف كلمة المرور من الجلسة */
+      enterApp();
+    }
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', restoreSession);
+  else restoreSession();
   ['mousemove', 'keydown', 'touchstart', 'click', 'scroll'].forEach(ev => document.addEventListener(ev, onUserActivity, { passive: true }));
   window.PortalShell?.init();
 })();

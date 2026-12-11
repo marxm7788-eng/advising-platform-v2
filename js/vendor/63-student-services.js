@@ -16,7 +16,9 @@
 
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const user = () => (window.App && App.getCurrentUser && App.getCurrentUser()) || null;
-  const toast = (m, t) => { const el = document.getElementById('toast'); if (!el) return; el.textContent = m; el.className = 'toast show' + (t === 'err' ? ' err' : ''); clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove('show'), 3200); };
+  /* Round 11: تنبيه واحد مشترك — كان لكل ملف مؤقّت إخفاء مستقل فيتعارضان
+     وتبقى الرسالة ظاهرة بعد الانتقال. App.toast هو المصدر الوحيد الآن. */
+  const toast = (m, t) => { if (window.App && App.toast) { App.toast(m, t); return; } const el = document.getElementById('toast'); if (!el) return; el.textContent = m; el.className = 'toast show' + (t === 'err' ? ' err' : ''); clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove('show'), 3200); };
   const fmt = iso => { try { return new Date(iso).toLocaleString('ar-EG-u-ca-gregory', { day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (_) { return ''; } };
   const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (_) { return []; } };
   const write = v => { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (_) { toast('تعذر الحفظ — مساحة المتصفح ممتلئة', 'err'); } };
