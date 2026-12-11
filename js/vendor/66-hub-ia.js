@@ -280,6 +280,19 @@
   let unifiedFilter = 'all';
   let unifiedDept = 'all';
   let unifiedProgram = 'all';
+  /* Round 8: سطر تشخيص مرئي صغير — يشرح للمستخدم (وللاختبار) حالة الاتصال
+     دون الحاجة إلى أدوات المطوّر: الوضع، مصدر مكتبة Supabase، وآخر خطأ. */
+  function dbDiagHtml() {
+    try {
+      const d = (window.DB && DB.getDiag) ? DB.getDiag() : null;
+      if (!d) return '';
+      const parts = ['الوضع: ' + (d.online ? 'متصل بقاعدة البيانات' : (d.configured ? 'محلي — تعذّر الاتصال' : 'محلي'))];
+      parts.push('المكتبة: ' + (d.sdkSource === 'local' ? 'محلية' : d.sdkSource === 'cdn' ? 'CDN احتياطي' : d.sdkSource === 'failed' ? 'فشل تحميلها' : 'جارية'));
+      if (d.lastError) parts.push('آخر خطأ: ' + d.lastError);
+      return '<div class="db-diag text-xs text-muted" style="margin:.4rem 0">' + esc(parts.join(' · ')) + '</div>';
+    } catch (_) { return ''; }
+  }
+
   async function renderUnified() {
     const root = byId('unified-requests-root');
     if (!root) return;
@@ -291,8 +304,22 @@
        (allSettled) حتى لا يُخفي فشل مصدرٍ المصدرَ الآخر، وإظهار أي خطأ
        بوضوح — لا رجوع صامتاً إلى بيانات العرض المحلية في وضع الخادم أبداً. */
     let serverError = '';
-    if (window.DB && DB.ready) { try { await DB.ready(); } catch (_) {} }
+    let readyTimedOut = false;
+    /* Round 8: انتظار جاهزية قاعدة البيانات بمهلة 8 ثوانٍ كحد أقصى — لا يعلّق
+       القائمة أبداً، وإن تعذّر الاتصال مع وجود إعدادات سحابية يظهر الخطأ
+       بوضوح بدل عرض بيانات العرض المحلية كأنها حقيقية. */
+    if (window.DB && DB.readyTimed) { try { const r = await DB.readyTimed(8000); readyTimedOut = !!r.timedOut; } catch (_) {} }
+    else if (window.DB && DB.ready) { try { await DB.ready(); } catch (_) {} }
     const serverMode = !!(window.DB && DB.isOnline && DB.isOnline());
+    const dbConfigured = !!(window.SUPABASE_URL || window.FOS_BACKEND_URL);
+    if (dbConfigured && !serverMode) {
+      if (readyTimedOut) serverError = 'انتهت مهلة الاتصال بقاعدة البيانات (8 ثوانٍ) — تحقق من الإنترنت ثم أعد المحاولة';
+      else if (window.DB && DB.getLastError) serverError = DB.getLastError() || 'تعذّر الاتصال بقاعدة البيانات';
+      else serverError = 'تعذّر الاتصال بقاعدة البيانات';
+      /* لا تُعرض بيانات العرض المحلية كأنها طلبات حقيقية في هذه الحالة */
+      mine = mine.filter(r => !r.isDemoSeed);
+      svc = svc.filter(r => !r.isDemoSeed);
+    }
     if (serverMode) {
       root.innerHTML = '<div class="empty">جاري تحميل طلباتك...</div>';
       const settled = await Promise.allSettled([
@@ -353,7 +380,7 @@
       '</div>';
 
     if (!rows.length) {
-      root.innerHTML = serverErrorHtml + filtersHtml +
+      root.innerHTML = serverErrorHtml + dbDiagHtml() + filtersHtml +
         (serverError
           ? '<div class="card"><div class="card-body" style="text-align:center;padding:2rem 1rem">' +
             '<div class="fw-extrabold mb-1" style="font-size:1.05rem">تعذّر تحميل طلباتك من قاعدة البيانات</div>' +
@@ -377,7 +404,7 @@
         '<small>' + esc(r.id) + ' · ' + fmtDate(r.at) + '</small><div><span class="badge ' + (r.kind === 'peer' ? 'b-peer' : r.kind === 'advising' ? 'b-advising' : 'b-affairs') + '">' + esc(r.source) + '</span>' + ((r.deptName || r.program) ? ' <span class="text-xs text-muted">' + esc([r.deptName, r.program].filter(Boolean).join(' · ')) + '</span>' : '') + '</div></div>' +
         '<span class="badge ' + (r.tone === 'ok' ? 'badge-green' : r.tone === 'err' ? 'badge-red' : 'badge-blue') + '">' + esc(r.status) + '</span>' +
         '</div>').join('') : '<div class="empty"><i class="fas fa-inbox"></i>لا توجد طلبات في هذا التصنيف</div>';
-    root.innerHTML = serverErrorHtml + filtersHtml +
+    root.innerHTML = serverErrorHtml + dbDiagHtml() + filtersHtml +
       '<div class="adx-mini-stats mb-3"><div><b>' + rows.length + '</b><span>كل الطلبات</span></div>' +
       '<div><b>' + open + '</b><span>قيد المتابعة</span></div>' +
       '<div><b>' + done + '</b><span>مكتملة</span></div></div>' +

@@ -26,10 +26,22 @@
 
   const ROLES_AR = { student: 'الطالب', advisor: 'المرشد الأكاديمي', coordinator: 'منسق الإرشاد بالقسم', manager: 'مدير وحدة الإرشاد', vice: 'وكيل الكلية', dean: 'العميد', affairs: 'شؤون الطلاب', admin: 'مدير النظام' };
   const dbOnline = () => !!(window.DB && DB.isOnline && DB.isOnline());
+  /* Round 8: سطر تشخيص مرئي صغير لحالة الاتصال (دون أدوات مطوّر). */
+  function dbDiagHtml() {
+    try {
+      const d = (window.DB && DB.getDiag) ? DB.getDiag() : null;
+      if (!d) return '';
+      const parts = ['الوضع: ' + (d.online ? 'متصل بقاعدة البيانات' : (d.configured ? 'محلي — تعذّر الاتصال' : 'محلي'))];
+      parts.push('المكتبة: ' + (d.sdkSource === 'local' ? 'محلية' : d.sdkSource === 'cdn' ? 'CDN احتياطي' : d.sdkSource === 'failed' ? 'فشل تحميلها' : 'جارية'));
+      if (d.lastError) parts.push('آخر خطأ: ' + d.lastError);
+      return '<div class="db-diag text-xs text-muted" style="margin:.4rem 0">' + esc(parts.join(' · ')) + '</div>';
+    } catch (_) { return ''; }
+  }
   /* Round 6: قراءة طلبات شؤون الطلاب من Supabase في وضع الخادم؛
      عند تعذر الاتصال يُرجع التخزين المحلي كاحتياطي. */
   const loadSvcRows = async () => {
-    if (window.DB && DB.ready) { try { await DB.ready(); } catch (_) {} }
+    if (window.DB && DB.readyTimed) { try { await DB.readyTimed(8000); } catch (_) {} }
+    else if (window.DB && DB.ready) { try { await DB.ready(); } catch (_) {} } 
     if (!dbOnline()) return read();
     try { return await DB.listServiceRequests({}); }
     catch (_) { return read(); }
@@ -150,7 +162,8 @@
   async function findAdvising(id) {
     /* Round 7: انتظار جاهزية قاعدة البيانات أولاً حتى لا يُحكم على الطلب
        بأنه غير موجود لمجرد أن الاتصال لم يكتمل بعد. */
-    if (window.DB && DB.ready) { try { await DB.ready(); } catch (_) {} }
+    if (window.DB && DB.readyTimed) { try { await DB.readyTimed(8000); } catch (_) {} }
+    else if (window.DB && DB.ready) { try { await DB.ready(); } catch (_) {} }
     /* Round 6: المتابعة تقرأ من Supabase أولاً في وضع الخادم */
     if (dbOnline()) {
       try {
@@ -184,7 +197,7 @@
       <form onsubmit="StudentServices.lookup(event)" class="grid-2" style="align-items:end">
         ${field('رقم الطلب', true, `<input class="form-control" id="ss-t-id" dir="ltr" style="text-align:right" placeholder="REQ-… أو SCI-2026-XXXXXX" value="${esc(id || '')}">`)}
         ${field('كود المتابعة', false, `<input class="form-control" id="ss-t-code" dir="ltr" style="text-align:right" inputmode="numeric" placeholder="6 أرقام" value="${esc(code || '')}">`, 'مطلوب لطلبات شؤون الطلاب فقط — طلبات الإرشاد تُتابَع برقم الطلب فقط.')}
-        <div class="form-group"><button class="btn btn-primary" type="submit">عرض الحالة والرد</button></div></form></div></div><div id="ss-track-result">${id ? '<div class="empty">جاري البحث...</div>' : ''}</div>`;
+        <div class="form-group"><button class="btn btn-primary" type="submit">عرض الحالة والرد</button></div></form>${dbDiagHtml()}</div></div><div id="ss-track-result">${id ? '<div class="empty">جاري البحث...</div>' : ''}</div>`;
     if (id) { const box = document.getElementById('ss-track-result'); if (box) box.innerHTML = await result(id, code); }
   }
   async function result(id, code) {
@@ -195,6 +208,12 @@
       const errs = (window.DB && DB.getReadErrors) ? DB.getReadErrors() : {};
       if (dbOnline() && Object.keys(errs).length) {
         return `<div class="card mt-3"><div class="card-body"><div class="empty"><i class="fas fa-triangle-exclamation"></i>تعذّر الوصول إلى قاعدة البيانات (${esc(Object.values(errs).join('؛ '))}). أعد المحاولة بعد قليل.</div></div></div>`;
+      }
+      /* Round 8: إن كانت قاعدة البيانات مهيأة لكنها غير متصلة، لا يُحكم على
+         الطلب بأنه غير موجود — المشكلة في الاتصال لا في الرقم. */
+      if (!dbOnline() && (window.SUPABASE_URL || window.FOS_BACKEND_URL)) {
+        const lastErr = (window.DB && DB.getLastError) ? DB.getLastError() : '';
+        return `<div class="card mt-3"><div class="card-body"><div class="empty"><i class="fas fa-triangle-exclamation"></i>تعذّر الاتصال بقاعدة البيانات الآن${lastErr ? ' (' + esc(lastErr) + ')' : ''} — لا يمكن التحقق من رقم الطلب. تحقق من الإنترنت ثم أعد المحاولة.</div></div></div>`;
       }
       return `<div class="card mt-3"><div class="card-body"><div class="empty"><i class="fas fa-circle-question"></i>لم يتم العثور على طلب إرشاد بهذا الرقم. تأكد من رقم الطلب.</div></div></div>`;
     }

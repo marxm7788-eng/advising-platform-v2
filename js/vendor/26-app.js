@@ -1085,6 +1085,8 @@
         toast('حدث خطأ أثناء فتح الشاشة. أعد المحاولة.', 'err');
       }
     }
+    /* Round 8: شارة حالة الاتصال تبقى ظاهرة بعد كل تنقّل — لا يمحوها أي عرض */
+    updateDbStatusChip();
   }
 
   function viewTitle(id) {
@@ -1122,6 +1124,9 @@
     const prog = S.programs.find(p => p.id === u.program || p.nameAr === u.program);
     let reqs = load('requests', []).filter(r => r.studentCode === (u.code || u.username) || r.studentUsername === u.username);
     let svcReqs = [];
+    /* Round 8: انتظار جاهزية قاعدة البيانات بمهلة قبل الحكم على الوضع */
+    if (window.DB && DB.readyTimed) { try { await DB.readyTimed(8000); } catch (_) {} }
+    else if (window.DB && DB.ready) { try { await DB.ready(); } catch (_) {} }
     if (window.DB && DB.isOnline()) {
       reqs = await DB.listApplications({ studentCode: u.code || u.username });
       try { svcReqs = await DB.listServiceRequests({ createdBy: u.code || u.username }); } catch (_) { svcReqs = []; }
@@ -4275,6 +4280,12 @@ ${coverPage}${pages}
     const online = !!(window.DB && DB.isOnline && DB.isOnline());
     const configured = !!(window.SUPABASE_URL || window.FOS_BACKEND_URL);
     el.hidden = false;
+    /* Round 8: تفاصيل التشخيص في title — تظهر عند تمرير المؤشر، وتُقرأ من
+       الاختبار دون أدوات مطوّر. */
+    try {
+      const d = (window.DB && DB.getDiag) ? DB.getDiag() : null;
+      if (d) el.title = 'الوضع: ' + (d.online ? 'متصل بقاعدة البيانات' : (d.configured ? 'محلي — تعذّر الاتصال' : 'محلي')) + ' · المكتبة: ' + (d.sdkSource === 'local' ? 'محلية' : d.sdkSource === 'cdn' ? 'CDN احتياطي' : d.sdkSource === 'failed' ? 'فشل تحميلها' : 'جارية') + (d.lastError ? ' · آخر خطأ: ' + d.lastError : '');
+    } catch (_) {}
     if (online) {
       el.textContent = 'متصل بقاعدة البيانات';
       el.className = 'db-status-chip online';
@@ -4367,6 +4378,9 @@ ${coverPage}${pages}
   async function renderMyRequests() {
     const el = document.getElementById('my-requests-list');
     el.innerHTML = '<div class="empty">جاري التحميل...</div>';
+    /* Round 8: انتظار جاهزية قاعدة البيانات بمهلة قبل الحكم على الوضع */
+    if (window.DB && DB.readyTimed) { try { await DB.readyTimed(8000); } catch (_) {} }
+    else if (window.DB && DB.ready) { try { await DB.ready(); } catch (_) {} }
     let list = [];
     if (window.DB && DB.isOnline()) {
       list = await DB.listApplications({ studentCode: currentUser.code || currentUser.username });
@@ -4579,6 +4593,9 @@ ${coverPage}${pages}
   async function renderStaffInbox() {
     const el = document.getElementById('staff-list');
     el.innerHTML = '<div class="empty">جاري التحميل...</div>';
+    /* Round 8: انتظار جاهزية قاعدة البيانات بمهلة قبل الحكم على الوضع */
+    if (window.DB && DB.readyTimed) { try { await DB.readyTimed(8000); } catch (_) {} }
+    else if (window.DB && DB.ready) { try { await DB.ready(); } catch (_) {} }
     let list = [];
     if (window.DB && DB.isOnline()) list = await DB.listApplications({});
     else list = load('requests', []);
@@ -5240,11 +5257,18 @@ ${coverPage}${pages}
        Round 7: بعد اكتمال الاتصال تُزامَن بيانات المستخدم الحالي وتُحدَّث
        شارة حالة الاتصال — فلا يبقى أي مسار يقرأ محلياً بصمت في وضع الخادم. */
     try {
-      Promise.resolve(DB.init()).then(ok => {
+      /* Round 8: مهلة 9 ثوانٍ كحد أقصى — حتى لو علّق الإقلاع لسبب ما، تُحدَّث
+         الشارة ولا يبقى التطبيق بلا حالة اتصال ظاهرة؛ وتُحدَّث مجدداً عند
+         اكتمال الاتصال فعلاً. */
+      Promise.race([
+        Promise.resolve(DB.init()),
+        new Promise(res => setTimeout(() => res(false), 9000))
+      ]).then(ok => {
         console.log(ok ? 'Supabase متصل' : 'وضع محلي/غير متصل');
         updateDbStatusChip();
         if (ok && currentUser && DB.syncProfile) DB.syncProfile(currentUser).catch(() => {});
       }).catch(() => { console.log('وضع محلي/غير متصل'); updateDbStatusChip(); });
+      Promise.resolve(DB.init()).then(() => updateDbStatusChip()).catch(() => {});
     } catch (_) { console.log('وضع محلي/غير متصل'); }
   }
   initDB();

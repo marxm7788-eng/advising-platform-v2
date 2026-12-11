@@ -24,14 +24,29 @@
 
   /* Round 5: الوضع السحابي يُفعَّل من runtime-config.js (SUPABASE_URL + SUPABASE_ANON_KEY).
      بدون القيمتين يبقى الوضع المحلي كما كان. لا تُكتب هنا أي مفاتيح حقيقية. */
+  /* Round 8: مكتبة Supabase مضمّنة محلياً في المستودع (js/vendor/54-supabase.min.js)
+     وتُحمَّل من نفس المصدر قبل هذا الملف، فلا يعتمد الإقلاع على CDN خارجي.
+     يبقى CDN احتياطاً فقط وبمهلة 8 ثوانٍ — لا يعلّق تحميل المكتبة الواجهة أبداً.
+     sdkSource: 'local' (من المستودع) أو 'cdn' (احتياطي) أو 'failed'. */
+  let sdkSource = 'pending';
+  let sdkError = '';
+  const SDK_TIMEOUT_MS = 8000;
   function loadSdk() {
-    if (window.supabase && window.supabase.createClient) return Promise.resolve(true);
+    if (window.supabase && window.supabase.createClient) { sdkSource = 'local'; return Promise.resolve(true); }
     return new Promise((resolve) => {
+      let done = false;
+      const finish = (ok, src, errMsg) => {
+        if (done) return; done = true;
+        sdkSource = ok ? src : 'failed';
+        if (!ok && errMsg) sdkError = errMsg;
+        resolve(ok);
+      };
+      const timer = setTimeout(() => finish(false, 'cdn', 'انتهت مهلة تحميل مكتبة Supabase (8 ثوانٍ)'), SDK_TIMEOUT_MS);
       const sc = document.createElement('script');
       sc.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js';
       sc.async = true;
-      sc.onload = () => resolve(!!(window.supabase && window.supabase.createClient));
-      sc.onerror = () => resolve(false);
+      sc.onload = () => { clearTimeout(timer); finish(!!(window.supabase && window.supabase.createClient), 'cdn', 'تحمّلت مكتبة CDN لكنها لم تُعرّف window.supabase'); };
+      sc.onerror = () => { clearTimeout(timer); finish(false, 'cdn', 'تعذّر تحميل مكتبة Supabase من CDN'); };
       document.head.appendChild(sc);
     });
   }
@@ -46,7 +61,7 @@
     }
     if (readyPromise) return readyPromise;
     readyPromise = loadSdk().then(ok => {
-      if (!ok) { noteReadError('sdk', new Error('تعذر تحميل مكتبة Supabase')); console.warn('تعذر تحميل مكتبة Supabase — الوضع المحلي'); client = null; online = false; return false; }
+      if (!ok) { noteReadError('sdk', new Error(sdkError || 'تعذر تحميل مكتبة Supabase')); console.warn('تعذر تحميل مكتبة Supabase — الوضع المحلي'); client = null; online = false; return false; }
       try {
         client = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
         online = true;
@@ -584,6 +599,30 @@
   window.DB = {
     init, isOnline: () => online,
     ready: () => readyPromise || Promise.resolve(online),
+    /* Round 8: انتظار جاهزية قاعدة البيانات بمهلة — لا يعلّق المتصل أبداً.
+       يُرجع {ok, timedOut} حتى يعرف المتصل أن الاتصال لم يكتمل. */
+    readyTimed: (ms) => {
+      const p = readyPromise || Promise.resolve(online);
+      const timeoutMs = (typeof ms === 'number' && ms > 0) ? ms : 8000;
+      return Promise.race([
+        Promise.resolve(p).then(ok => ({ ok: !!ok, timedOut: false })),
+        new Promise(res => setTimeout(() => res({ ok: false, timedOut: true }), timeoutMs))
+      ]);
+    },
+    getSdkInfo: () => ({ source: sdkSource, loaded: !!(window.supabase && window.supabase.createClient), error: sdkError }),
+    /* Round 8: تشخيص مرئي لحالة الاتصال (الوضع، مصدر المكتبة، آخر خطأ). */
+    getDiag: () => {
+      const configured = !!(window.SUPABASE_URL || window.FOS_BACKEND_URL);
+      return {
+        configured,
+        online,
+        sdkSource,
+        sdkLoaded: !!(window.supabase && window.supabase.createClient),
+        sdkError,
+        lastError: (() => { const v = Object.values(readErrors); return v.length ? v.join('؛ ') : ''; })(),
+        readErrors: Object.assign({}, readErrors)
+      };
+    },
     getReadErrors: () => Object.assign({}, readErrors),
     getLastError: () => { const v = Object.values(readErrors); return v.length ? v.join('؛ ') : ''; },
     login, registerStudent, loadGrades, verifyPassword, createUser,
