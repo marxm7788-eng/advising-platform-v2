@@ -407,14 +407,14 @@ body {
 
 /* Motion */
 @keyframes fadeIn { from { opacity: 0 } to { opacity: 1 } }
-@keyframes fadeUp { from { opacity: 0; transform: translateY(12px) } to { opacity: 1; transform: none } }
+@keyframes fadeUp { from { opacity: 0 } to { opacity: 1 } }
 @keyframes scaleIn { from { opacity: 0; transform: scale(.96) } to { opacity: 1; transform: none } }
 @keyframes slideInL { from { opacity: 0; transform: translateX(24px) } to { opacity: 1; transform: none } }
 @keyframes countPulse { from { opacity: .4 } to { opacity: 1 } }
 @keyframes shimmer { 0% { background-position: 200% 0 } 100% { background-position: -200% 0 } }
 
 .anim-fade-in { animation: fadeIn var(--dur) var(--ease) both; }
-.anim-fade-up { animation: fadeUp .32s var(--ease) both; }
+.anim-fade-up { animation: fadeUp .25s var(--ease) both; }
 .anim-scale { animation: scaleIn .28s var(--ease) both; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -507,9 +507,8 @@ body {
 .qa-tile > span:not(.qa-icon) { font-size: .86rem; font-weight: 800; line-height: 1.4; }
 .qa-tile .qa-arrow { position: absolute; bottom: 12px; left: 14px; font-size: .72rem; color: #94a3b8; opacity: 0; transform: translateX(5px); transition: .25s ease; }
 .qa-tile:hover .qa-arrow { opacity: 1; transform: translateX(0); }
-.dash-hero { animation: heroRise .75s cubic-bezier(.2,.8,.2,1) both; }
-.dash-hero::before { content: ""; position: absolute; top: -75%; bottom: -75%; left: -35%; width: 24%; transform: rotate(22deg); background: linear-gradient(90deg, transparent, rgba(255,255,255,.12), transparent); animation: heroShimmer 8s ease-in-out infinite; pointer-events: none; }
-.dash-hero::after { animation: heroGlow 7s ease-in-out infinite alternate; }
+/* Round 10: أُزيلت حركات دخول البطل واللمعان اللانهائي — التدرج ثابت الآن. */
+.dash-hero::before { content: ""; position: absolute; top: -75%; bottom: -75%; left: -35%; width: 24%; transform: rotate(22deg); background: linear-gradient(90deg, transparent, rgba(255,255,255,.12), transparent); pointer-events: none; }
 .dash-hero .meta { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; margin-top: .45rem; }
 .dash-meta-chip { display: inline-flex; align-items: center; gap: .4rem; padding: .35rem .65rem; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.09); border-radius: 999px; font-size: .8rem; }
 .dash-meta-chip i { color: #5eead4; }
@@ -824,24 +823,26 @@ body {
 
 
 /* Study plans — polished motion and hierarchy */
-#study-plan-body .page-header { padding: 1.15rem 1.25rem; border-radius: 18px; background: linear-gradient(120deg, rgba(12,30,54,.06), rgba(13,148,136,.09), rgba(6,182,212,.04)); border: 1px solid rgba(13,148,136,.14); animation: spHeaderIn .65s cubic-bezier(.2,.75,.25,1) both; }
-#study-plan-body .sp-filters { border-radius: 18px; border-color: rgba(148,163,184,.28); box-shadow: 0 10px 28px rgba(12,30,54,.055); animation: spRiseIn .65s .08s both; }
-#study-plan-body .sp-stat { border-radius: 15px; transition: transform .28s ease, box-shadow .28s ease, border-color .28s ease; animation: spRiseIn .55s both; }
-#study-plan-body .sp-stat:nth-child(2) { animation-delay: .05s; } #study-plan-body .sp-stat:nth-child(3) { animation-delay: .1s; } #study-plan-body .sp-stat:nth-child(4) { animation-delay: .15s; } #study-plan-body .sp-stat:nth-child(5) { animation-delay: .2s; }
+/* Round 10: حركات دخول الخطط الدراسية أصبحت شفافية فقط (.25s) بلا انزلاق
+   وبلا تأخير متدرج — كانت تُعاد مع كل إعادة رسم. انجراف التدرج الخلفي
+   (spGradientDrift) مستمر وليس حركة دخول، فبقي كما هو. */
+#study-plan-body .page-header { padding: 1.15rem 1.25rem; border-radius: 18px; background: linear-gradient(120deg, rgba(12,30,54,.06), rgba(13,148,136,.09), rgba(6,182,212,.04)); border: 1px solid rgba(13,148,136,.14); animation: spHeaderIn .25s ease both; }
+#study-plan-body .sp-filters { border-radius: 18px; border-color: rgba(148,163,184,.28); box-shadow: 0 10px 28px rgba(12,30,54,.055); animation: spRiseIn .25s ease both; }
+#study-plan-body .sp-stat { border-radius: 15px; transition: transform .28s ease, box-shadow .28s ease, border-color .28s ease; animation: spRiseIn .25s ease both; }
 #study-plan-body .sp-stat:hover { transform: translateY(-4px); border-color: rgba(13,148,136,.42); box-shadow: 0 14px 28px rgba(12,30,54,.09); }
-#study-plan-body .sp-sem-block { animation: spRiseIn .6s both; }
+#study-plan-body .sp-sem-block { animation: spRiseIn .25s ease both; }
 #study-plan-body .sp-sem-head { background: linear-gradient(110deg, #0c1e36, #123a54 65%, #0f766e); background-size: 160% 100%; animation: spGradientDrift 9s ease-in-out infinite alternate; border-radius: 14px 14px 0 0; }
-#study-plan-body .sp-course-card, #study-plan-body .sp-elective-frame { animation: spCardIn .48s cubic-bezier(.2,.75,.25,1) both; transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease; }
+#study-plan-body .sp-course-card, #study-plan-body .sp-elective-frame { animation: spCardIn .25s ease both; transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease; }
 #study-plan-body .sp-course-card:hover, #study-plan-body .sp-elective-frame:hover { transform: translateY(-3px); box-shadow: 0 12px 26px rgba(12,30,54,.075); }
-#study-plan-body .sp-chip { animation: spChipIn .32s ease both; }
+#study-plan-body .sp-chip { animation: spChipIn .25s ease both; }
 #study-plan-body .sp-view-toggle button { transition: transform .2s ease, box-shadow .2s ease, background .2s ease; }
 #study-plan-body .sp-view-toggle button:hover { transform: translateY(-2px); box-shadow: 0 7px 16px rgba(12,30,54,.1); }
 #study-plan-body .form-control { transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease; }
 #study-plan-body .form-control:focus { transform: translateY(-1px); box-shadow: 0 0 0 4px rgba(13,148,136,.1); }
-@keyframes spHeaderIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes spRiseIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes spCardIn { from { opacity: 0; transform: translateY(10px) scale(.99); } to { opacity: 1; transform: translateY(0) scale(1); } }
-@keyframes spChipIn { from { opacity: 0; transform: translateX(5px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes spHeaderIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes spRiseIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes spCardIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes spChipIn { from { opacity: 0; } to { opacity: 1; } }
 @keyframes spGradientDrift { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
 @media (prefers-reduced-motion: reduce) { #study-plan-body *, #study-plan-body *::before, #study-plan-body *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
 

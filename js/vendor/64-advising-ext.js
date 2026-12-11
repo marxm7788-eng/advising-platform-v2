@@ -198,9 +198,44 @@
       return '<div class="db-diag text-xs text-muted" style="margin:.4rem 0">' + esc(parts.join(' · ')) + '</div>';
     } catch (_) { return ''; }
   }
+  /* Round 10 (إصلاح 7أ/7ب): الصندوق يعرض هيكل تحميل فوراً قبل أي انتظار،
+     وبحثه لا يعيد بناء الصفحة مع كل حرف — يُحدَّث جدول الصفوف والعدّادات فقط
+     بعد توقف الكتابة 250ms، فلا يفقد الحقل تركيزه أو حروفه. */
+  let inboxCache = { reqs: [], forms: [], dbError: '', serverMode: false };
+  const inboxMine = r => { try { return App.canAction(r); } catch (_) { return false; } };
+  function inboxFilteredRows() {
+    const reqs = inboxCache.reqs || [];
+    const q = inboxState.q.trim().toLocaleLowerCase('ar');
+    const list = reqs.filter(r => inTerm(r, inboxState.term));
+    const st = inboxState.status;
+    const rows = list.filter(r => (st === 'all' || (st === 'mine' && inboxMine(r)) || (st === 'open' && !['executed', 'rejected'].includes(r.status)) || (st === 'executed' && r.status === 'executed') || (st === 'rejected' && r.status === 'rejected'))
+      && (inboxState.form === 'all' || r.formTitle === inboxState.form)
+      && (!q || [r.studentName, r.studentCode, r.formTitle, r.id, r.program].join(' ').toLocaleLowerCase('ar').includes(q)))
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+    return { list, rows };
+  }
+  function inboxRowsHtml(rows) {
+    return rows.length ? `<table class="data"><thead><tr><th>رقم الطلب</th><th>الطالب</th><th>النموذج</th><th>الترم</th><th>التاريخ</th><th>المرحلة</th></tr></thead><tbody>
+      ${rows.map(r => { const s = stageOf(r); return `<tr class="adx-row" onclick="App.viewRequest('${esc(r.id)}','staff-inbox')"><td dir="ltr"><b>${esc(r.id)}</b></td><td>${esc(r.studentName)}<div class="text-xs text-muted">${esc(r.studentCode)}${r.program ? ' · ' + esc(r.program) : ''}</div></td><td>${esc(r.formTitle)}</td><td>${esc(termLabel(r.termKey || currentTermKey()))}</td><td>${esc(fmtDate(r.createdAt))}</td><td><span class="badge ${s.cls}">${esc(s.label)}</span>${r.skipped && r.skipped.length ? '<div class="text-xs text-muted">اعتماد من جهة أعلى</div>' : ''}</td></tr>`; }).join('')}
+      </tbody></table>` : '<div class="empty"><i class="fas fa-inbox"></i>لا توجد طلبات بهذه الفلاتر</div>';
+  }
+  function refreshInboxRows() {
+    const rowsEl = document.getElementById('inbox-rows');
+    if (!rowsEl) return;
+    const { list, rows } = inboxFilteredRows();
+    rowsEl.innerHTML = inboxRowsHtml(rows);
+    const cntEl = document.getElementById('inbox-counters');
+    if (cntEl) {
+      const cnt = f => list.filter(f).length;
+      cntEl.innerHTML = `<div><b>${cnt(inboxMine)}</b><span>بانتظار إجرائي</span></div><div><b>${cnt(r => !['executed', 'rejected'].includes(r.status))}</b><span>مفتوحة</span></div><div><b>${cnt(r => r.status === 'executed')}</b><span>معتمدة</span></div><div><b>${cnt(r => r.status === 'rejected')}</b><span>مرفوضة</span></div>`;
+    }
+  }
   async function renderInbox() {
     const v = document.getElementById('view-staff-inbox');
-    const mine = r => { try { return App.canAction(r); } catch (_) { return false; } };
+    const mine = inboxMine;
+    /* 7أ: هيكل تحميل فوراً — لا تصل الصفحة فارغة أبداً مهما طال انتظار قاعدة البيانات. */
+    if (v) v.innerHTML = pageHead('fa-inbox', 'صندوق الطلبات', 'الطلبات الواردة حسب مسار الاعتماد: مرشد ← منسق القسم ← مدير الوحدة ← وكيل الكلية ← العميد') + '<div class="empty">جاري تحميل صندوق الطلبات…</div>';
+    try {
     /* Round 9: صندوق الطلبات كان يقرأ من التخزين المحلي فقط — AdvExt.renderInbox
        يطغى على renderStaffInbox في 26-app.js (الموصول بقاعدة البيانات) عبر
        Object.assign(renderers, AdvExt.renderers). الآن يقرأ من Supabase في وضع
@@ -236,39 +271,62 @@
     reqs = reqs.filter(r => { try { return window.App && App.canViewRequest ? App.canViewRequest(r) : true; } catch (_) { return true; } });
     reqs = reqs.filter(r => r.type !== 'talent-registration');
     const forms = [...new Set(reqs.map(r => r.formTitle).filter(Boolean))];
-    const q = inboxState.q.trim().toLocaleLowerCase('ar');
-    let list = reqs.filter(r => inTerm(r, inboxState.term));
+    inboxCache = { reqs, forms, dbError, serverMode };
     const affairsNote = me().role === 'affairs'
       ? `<div class="alert alert-info" role="note"><i class="fas fa-circle-info"></i> طلبات شؤون الطلاب (للطلاب والخريجين) تُدار من <b>مكتب شؤون الطلاب</b> وليس من هذا الصندوق. <button type="button" class="btn btn-sm btn-primary" onclick="App.navigate('ss-desk')">فتح مكتب شؤون الطلاب</button></div>`
       : '';
     const st = inboxState.status;
-    const rows = list.filter(r => (st === 'all' || (st === 'mine' && mine(r)) || (st === 'open' && !['executed', 'rejected'].includes(r.status)) || (st === 'executed' && r.status === 'executed') || (st === 'rejected' && r.status === 'rejected'))
-      && (inboxState.form === 'all' || r.formTitle === inboxState.form)
-      && (!q || [r.studentName, r.studentCode, r.formTitle, r.id, r.program].join(' ').toLocaleLowerCase('ar').includes(q)))
-      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+    const { list, rows } = inboxFilteredRows();
     const cnt = f => list.filter(f).length;
     const errHtml = (serverMode && dbError)
       ? `<div class="alert alert-warn" role="alert"><i class="fas fa-triangle-exclamation"></i> تعذّر تحميل بعض الطلبات من قاعدة البيانات: ${esc(dbError)} <button type="button" class="btn btn-sm btn-outline" onclick="App.navigate('staff-inbox')">إعادة المحاولة</button></div>`
       : '';
     v.innerHTML = pageHead('fa-inbox', 'صندوق الطلبات', 'الطلبات الواردة حسب مسار الاعتماد: مرشد ← منسق القسم ← مدير الوحدة ← وكيل الكلية ← العميد') + errHtml + inboxDiagHtml() + affairsNote + `
-      <div class="adx-mini-stats mb-3"><div><b>${cnt(mine)}</b><span>بانتظار إجرائي</span></div><div><b>${cnt(r => !['executed', 'rejected'].includes(r.status))}</b><span>مفتوحة</span></div><div><b>${cnt(r => r.status === 'executed')}</b><span>معتمدة</span></div><div><b>${cnt(r => r.status === 'rejected')}</b><span>مرفوضة</span></div></div>
+      <div class="adx-mini-stats mb-3" id="inbox-counters"><div><b>${cnt(mine)}</b><span>بانتظار إجرائي</span></div><div><b>${cnt(r => !['executed', 'rejected'].includes(r.status))}</b><span>مفتوحة</span></div><div><b>${cnt(r => r.status === 'executed')}</b><span>معتمدة</span></div><div><b>${cnt(r => r.status === 'rejected')}</b><span>مرفوضة</span></div></div>
       <div class="adx-filters">
         <input type="search" class="form-control" id="ib-q" placeholder="بحث بالاسم أو الكود أو رقم الطلب" value="${esc(inboxState.q)}">
         <select class="form-control" id="ib-st"><option value="mine" ${st === 'mine' ? 'selected' : ''}>بانتظار إجرائي</option><option value="open" ${st === 'open' ? 'selected' : ''}>كل المفتوحة</option><option value="executed" ${st === 'executed' ? 'selected' : ''}>المعتمدة</option><option value="rejected" ${st === 'rejected' ? 'selected' : ''}>المرفوضة</option><option value="all" ${st === 'all' ? 'selected' : ''}>الكل</option></select>
         <select class="form-control" id="ib-term">${termOptions(inboxState.term)}</select>
         <select class="form-control" id="ib-form"><option value="all">كل النماذج</option>${forms.map(f => `<option ${inboxState.form === f ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
       </div>
-      <div class="card"><div class="card-body table-wrap">${rows.length ? `<table class="data"><thead><tr><th>رقم الطلب</th><th>الطالب</th><th>النموذج</th><th>الترم</th><th>التاريخ</th><th>المرحلة</th></tr></thead><tbody>
-      ${rows.map(r => { const s = stageOf(r); return `<tr class="adx-row" onclick="App.viewRequest('${esc(r.id)}','staff-inbox')"><td dir="ltr"><b>${esc(r.id)}</b></td><td>${esc(r.studentName)}<div class="text-xs text-muted">${esc(r.studentCode)}${r.program ? ' · ' + esc(r.program) : ''}</div></td><td>${esc(r.formTitle)}</td><td>${esc(termLabel(r.termKey || currentTermKey()))}</td><td>${esc(fmtDate(r.createdAt))}</td><td><span class="badge ${s.cls}">${esc(s.label)}</span>${r.skipped && r.skipped.length ? '<div class="text-xs text-muted">اعتماد من جهة أعلى</div>' : ''}</td></tr>`; }).join('')}
-      </tbody></table>` : '<div class="empty"><i class="fas fa-inbox"></i>لا توجد طلبات بهذه الفلاتر</div>'}</div></div>`;
-    const bind = (id, key, ev) => { const el = document.getElementById(id); if (el) el.addEventListener(ev || 'change', () => { inboxState[key] = el.value; renderInbox(); if (ev === 'input') { const n = document.getElementById(id); n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }); };
-    bind('ib-q', 'q', 'input'); bind('ib-st', 'status'); bind('ib-term', 'term'); bind('ib-form', 'form');
+      <div class="card"><div class="card-body table-wrap" id="inbox-rows">${inboxRowsHtml(rows)}</div></div>`;
+    const bind = (id, key) => { const el = document.getElementById(id); if (el) el.addEventListener('change', () => { inboxState[key] = el.value; renderInbox(); }); };
+    bind('ib-st', 'status'); bind('ib-term', 'term'); bind('ib-form', 'form');
+    /* 7ب: البحث يُحدِث الصفوف فقط بعد توقف الكتابة — الحقل نفسه لا يُعاد بناؤه أبداً. */
+    const qEl = document.getElementById('ib-q');
+    if (qEl) {
+      let t = null;
+      qEl.addEventListener('input', () => { inboxState.q = qEl.value; clearTimeout(t); t = setTimeout(refreshInboxRows, 250); });
+    }
+    } catch (e) {
+      if (v) v.innerHTML = pageHead('fa-inbox', 'صندوق الطلبات', '') + `<div class="alert alert-warn" role="alert"><i class="fas fa-triangle-exclamation"></i> تعذّر تحميل صندوق الطلبات: ${esc((e && e.message) || 'خطأ غير معروف')} <button type="button" class="btn btn-sm btn-outline" onclick="App.navigate('staff-inbox')">إعادة المحاولة</button></div>`;
+    }
   }
 
   /* ========== البحث عن مستخدم ========== */
   const userState = { type: 'all', q: '', program: 'all', level: 'all' };
+  /* Round 10: البحث يحدِث الصفوف فقط أثناء الكتابة (نفس إصلاح 7ب في الصندوق). */
+  let userCache = { users: [], roles: [], isAdmin: false };
+  function userRowsHtml(rows) {
+    const { roles, isAdmin } = userCache;
+    return rows.length ? `<table class="data"><thead><tr><th>الاسم</th><th>اسم الدخول / الكود</th><th>النوع</th><th>البرنامج / القسم</th><th>الهاتف</th>${isAdmin ? '<th>تغيير الدور</th>' : ''}</tr></thead><tbody>
+      ${rows.slice(0, 200).map(u => `<tr><td><b>${esc(u.name || '—')}</b></td><td dir="ltr">${esc(u.code || u.username)}</td><td><span class="badge badge-blue">${esc(roleLabel(u.role))}</span></td><td>${esc(u.program || u.dept || '—')}${u.level ? ' · م' + esc(u.level) : ''}</td><td dir="ltr">${esc(u.phone || '—')}</td>
+      ${isAdmin ? `<td class="adx-nowrap"><select class="form-control" id="ur-${esc(u.username)}" style="width:auto;display:inline-block">${roles.map(r => `<option value="${esc(r.id)}" ${u.role === r.id ? 'selected' : ''}>${esc(r.nameAr)}</option>`).join('')}</select> <button class="btn btn-sm btn-primary" onclick="AdvExt.setRole('${esc(u.username)}')">حفظ</button></td>` : ''}</tr>`).join('')}
+      </tbody></table><div class="text-xs text-muted mt-2">${rows.length} مستخدم${isAdmin ? ' · لتعديل صلاحيات الدور نفسه: <a href="#" onclick="App.navigate(\'roles-mgmt\');return false">الأدوار والصلاحيات</a>' : ''}</div>` : '<div class="empty"><i class="fas fa-users-slash"></i>لا يوجد مستخدمون بهذه الفلاتر</div>';
+  }
+  function refreshUserSearchRows() {
+    const el = document.getElementById('us-rows');
+    if (!el) return;
+    const q = userState.q.trim().toLocaleLowerCase('ar');
+    const rows = userCache.users.filter(u => (userState.type === 'all' || u.role === userState.type)
+      && (userState.program === 'all' || (u.program || u.dept) === userState.program)
+      && (userState.level === 'all' || String(u.level) === userState.level)
+      && (!q || [u.name, u.username, u.code, u.phone, u.email].join(' ').toLocaleLowerCase('ar').includes(q)));
+    el.innerHTML = userRowsHtml(rows);
+  }
   async function renderUserSearch() {
     const v = document.getElementById('view-students-search');
+    if (v) v.innerHTML = pageHead('fa-search', 'البحث عن مستخدم', 'ابحث بنوع المستخدم والفلاتر') + '<div class="empty">جاري تحميل البحث…</div>';
     /* Round 10: البحث يُقرأ من قاعدة البيانات في وضع الخادم، ومقيّد بالنطاق —
        المرشد يرى طلابه المُسندين فقط، المنسق طلاب قسمه، شؤون الطلاب الطلاب فقط. */
     let users = [];
@@ -293,6 +351,7 @@
       && (userState.level === 'all' || String(u.level) === userState.level)
       && (!q || [u.name, u.username, u.code, u.phone, u.email].join(' ').toLocaleLowerCase('ar').includes(q)));
     const isAdmin = me().role === 'admin';
+    userCache = { users, roles, isAdmin };
     v.innerHTML = pageHead('fa-search', 'البحث عن مستخدم', 'ابحث بنوع المستخدم والفلاتر' + (isAdmin ? '، وغيّر دور وصلاحيات أي مستخدم' : '')) + `
       <div class="adx-filters">
         <select class="form-control" id="us-type"><option value="all">كل أنواع المستخدمين</option>${roles.map(r => `<option value="${esc(r.id)}" ${userState.type === r.id ? 'selected' : ''}>${esc(r.nameAr)}</option>`).join('')}</select>
@@ -300,14 +359,16 @@
         <select class="form-control" id="us-prog"><option value="all">كل البرامج والأقسام</option>${progs.map(p => `<option value="${esc(p)}" ${userState.program === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
         <select class="form-control" id="us-level"><option value="all">كل المستويات</option>${['1', '2', '3', '4'].map(l => `<option value="${l}" ${userState.level === l ? 'selected' : ''}>المستوى ${l}</option>`).join('')}</select>
       </div>
-      <div class="card"><div class="card-body table-wrap">${rows.length ? `<table class="data"><thead><tr><th>الاسم</th><th>اسم الدخول / الكود</th><th>النوع</th><th>البرنامج / القسم</th><th>الهاتف</th>${isAdmin ? '<th>تغيير الدور</th>' : ''}</tr></thead><tbody>
-      ${rows.slice(0, 200).map(u => `<tr><td><b>${esc(u.name || '—')}</b></td><td dir="ltr">${esc(u.code || u.username)}</td><td><span class="badge badge-blue">${esc(roleLabel(u.role))}</span></td><td>${esc(u.program || u.dept || '—')}${u.level ? ' · م' + esc(u.level) : ''}</td><td dir="ltr">${esc(u.phone || '—')}</td>
-      ${isAdmin ? `<td class="adx-nowrap"><select class="form-control" id="ur-${esc(u.username)}" style="width:auto;display:inline-block">${roles.map(r => `<option value="${esc(r.id)}" ${u.role === r.id ? 'selected' : ''}>${esc(r.nameAr)}</option>`).join('')}</select> <button class="btn btn-sm btn-primary" onclick="AdvExt.setRole('${esc(u.username)}')">حفظ</button></td>` : ''}</tr>`).join('')}
-      </tbody></table><div class="text-xs text-muted mt-2">${rows.length} مستخدم${isAdmin ? ' · لتعديل صلاحيات الدور نفسه: <a href="#" onclick="App.navigate(\'roles-mgmt\');return false">الأدوار والصلاحيات</a>' : ''}</div>` : '<div class="empty"><i class="fas fa-users-slash"></i>لا يوجد مستخدمون بهذه الفلاتر</div>'}</div></div>`;
-    [['us-type', 'type', 'change'], ['us-prog', 'program', 'change'], ['us-level', 'level', 'change'], ['us-q', 'q', 'input']].forEach(([id, k, ev]) => {
+      <div class="card"><div class="card-body table-wrap" id="us-rows">${userRowsHtml(rows)}</div></div>`;
+    [['us-type', 'type'], ['us-prog', 'program'], ['us-level', 'level']].forEach(([id, k]) => {
       const el = document.getElementById(id); if (!el) return;
-      el.addEventListener(ev, () => { userState[k] = el.value; renderUserSearch(); if (ev === 'input') { const n = document.getElementById(id); n.focus(); n.setSelectionRange(n.value.length, n.value.length); } });
+      el.addEventListener('change', () => { userState[k] = el.value; renderUserSearch(); });
     });
+    const qEl = document.getElementById('us-q');
+    if (qEl) {
+      let t = null;
+      qEl.addEventListener('input', () => { userState.q = qEl.value; clearTimeout(t); t = setTimeout(refreshUserSearchRows, 250); });
+    }
   }
   function setRole(username) {
     if (me().role !== 'admin') return toast('لا صلاحية', 'err');
@@ -340,6 +401,8 @@
   async function renderDean() {
     const v = document.getElementById('view-dean-dashboard');
     if (!v) return;
+    /* Round 10: هيكل تحميل فوراً — لا تصل اللوحة فارغة أثناء انتظار قاعدة البيانات. */
+    v.innerHTML = '<div class="empty">جاري تحميل لوحة العميد…</div>';
     /* Round 9: لوحة العميد كانت تقرأ من التخزين المحلي فقط — نفس سبب صندوق
        الطلبات: AdvExt.renderDean يطغى على renderDeanDashboard في 26-app.js
        (الموصول بقاعدة البيانات). الآن تقرأ الطلبات والطلاب وطلبات شؤون الطلاب

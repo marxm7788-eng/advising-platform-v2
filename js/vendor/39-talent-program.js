@@ -20,6 +20,12 @@
   const statusMessage = s => STATUS_MESSAGES[s] || 'يمكنك متابعة آخر تحديثات الطلب من هذه الصفحة.';
   const currentStudent = () => { const u=user()||{}; return { name:u.name||u.full_name||'', code:codeOf(u), level:u.level||'', program:u.program||'', phone:u.phone||'', email:u.email||'' }; };
   const isAdmin = () => user()?.role === 'admin';
+  /* Round 10: القسم من البرنامج (البرامج في FOS_SEED تحمل dept). */
+  function deptForProgram(program) {
+    const p = (window.FOS_SEED?.programs || []).find(x => x.id === program || x.nameAr === program);
+    const d = (window.FOS_SEED?.departments || []).find(x => x.id === (p ? p.dept : program));
+    return { dept: p ? p.dept : (d ? d.id : ''), deptName: d ? d.nameAr : '' };
+  }
 
   function localMine() { const code=codeOf(user()); return read().filter(x=>String(x.studentCode)===code).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))); }
   async function getMine() {
@@ -88,7 +94,10 @@
     const previous=await getMine();
     if(!d._editingId && previous.some(x=>!['rejected','withdrawn'].includes(x.status))){alert('لديك طلب تسجيل قائم بالفعل. يمكنك متابعة حالته من صفحة البرنامج.');return;}
     const u=user(); const id=d._editingId || ('TAL-'+new Date().getFullYear()+'-'+Date.now().toString().slice(-7)); const now=new Date().toISOString();
-    const req={id,type:'talent-registration',formTitle:'التسجيل في برنامج دعم الموهوبين',studentName:d.name,studentCode:d.code,level:d.level,program:d.program,phone:d.phone,studentNotes:d.notes,createdAt:previous.find(x=>x.id===id)?.createdAt||now,updatedAt:now,status:d._editingId?'under_review':'pending_advisor',currentStep:0,advisorUsername:u?.advisor||null,talent:{...d},history:[{action:d._editingId?'تم إرسال الاستكمال للمراجعة':'تم إرسال الطلب',at:now,by:d.name,visibleToStudent:true}]};
+    /* Round 10: القسم يُستنتج من البرنامج (لم يكن يُحفظ أصلاً) حتى يعمل
+       تصفية المنسق حسب القسم والعدّادات، وتظهر بيانات القسم في الطلب. */
+    const dep=deptForProgram(d.program);
+    const req={id,type:'talent-registration',formTitle:'التسجيل في برنامج دعم الموهوبين',studentName:d.name,studentCode:d.code,level:d.level,program:d.program,dept:d.dept||u?.dept||dep.dept,deptName:d.deptName||u?.deptName||dep.deptName,phone:d.phone,studentNotes:d.notes,createdAt:previous.find(x=>x.id===id)?.createdAt||now,updatedAt:now,status:d._editingId?'under_review':'pending_advisor',currentStep:0,advisorUsername:u?.advisor||null,talent:{...d},history:[{action:d._editingId?'تم إرسال الاستكمال للمراجعة':'تم إرسال الطلب',at:now,by:d.name,visibleToStudent:true}]};
     const btn=document.getElementById('talent-submit');if(btn){btn.disabled=true;btn.classList.add('is-loading');}
     try{
       if(window.DB?.isOnline?.()){const res=d._editingId?await DB.updateApplication(id,{status:req.status,currentStep:0,requestMetadata:{talent:req.talent}},{step:'talent_completion',by:d.name,role:'student',action:'إرسال الاستكمال للمراجعة',note:'أرسل الطالب البيانات المطلوبة'}):await DB.createApplication(req);if(!res?.ok)throw new Error(res?.error||'تعذر حفظ الطلب على الخادم');}
@@ -98,13 +107,24 @@
     }catch(e){if(btn){btn.disabled=false;btn.classList.remove('is-loading');}alert(e.message||'تعذر حفظ الطلب');}
   }
 
+  let adminCacheRows = [];
+  function filterAdminRows(rows, q, filter) {
+    return rows.filter(r => (filter === 'all' || r.status === filter) && (!q || [r.id, r.studentName, r.studentCode].join(' ').toLocaleLowerCase('ar').includes(q.toLocaleLowerCase('ar'))));
+  }
+  function adminTableHtml(filtered) {
+    return `<table class="data"><thead><tr><th>المرجع</th><th>الطالب</th><th>المجالات</th><th>التاريخ</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>${filtered.length ? filtered.map(renderAdminRow).join('') : '<tr><td colspan="6" class="text-center">لا توجد طلبات مطابقة</td></tr>'}</tbody></table>`;
+  }
   async function renderAdmin(targetRoot){
     const root=targetRoot || document.getElementById('talent-admin-root') || document.getElementById('talent-program-root');if(!root)return;if(!isAdmin()){root.innerHTML='<div class="alert alert-warn">لا تملك صلاحية هذه الشاشة.</div>';return;}
-    const rows=await getAll(); const q=document.getElementById('talent-admin-search')?.value||''; const filter=window._talentAdminFilter || document.getElementById('talent-admin-filter')?.value||'all';
-    const filtered=rows.filter(r=>(filter==='all'||r.status===filter)&&(!q||[r.id,r.studentName,r.studentCode].join(' ').toLocaleLowerCase('ar').includes(q.toLocaleLowerCase('ar'))));
+    const rows=await getAll(); adminCacheRows=rows; const q=document.getElementById('talent-admin-search')?.value||''; const filter=window._talentAdminFilter || document.getElementById('talent-admin-filter')?.value||'all';
+    const filtered=filterAdminRows(rows,q,filter);
     const stats=[['all','إجمالي الطلبات',rows.length,'fa-file-signature'],['pending_advisor','الجديدة',rows.filter(r=>r.status==='pending_advisor').length,'fa-inbox'],['under_review','قيد المراجعة',rows.filter(r=>r.status==='under_review').length,'fa-magnifying-glass'],['needs_completion','تحتاج استكمالًا',rows.filter(r=>r.status==='needs_completion').length,'fa-list-check'],['interview','بانتظار التقييم',rows.filter(r=>r.status==='interview').length,'fa-calendar-check'],['accepted','المقبولون',rows.filter(r=>r.status==='accepted').length,'fa-circle-check'],['deferred','المؤجلون',rows.filter(r=>r.status==='deferred').length,'fa-clock'],['rejected','غير المقبولين',rows.filter(r=>r.status==='rejected').length,'fa-circle-xmark']];
-    renderShell(root,`<header class="talent-admin-hero"><div><span class="talent-kicker">إدارة الوحدة</span><h1>متابعة طلبات برنامج دعم الموهوبين</h1><p>مراجعة الطلبات وتوثيق الإجراءات وتحديث الحالات وفق الصلاحيات.</p></div><i class="fas fa-star"></i></header><div class="talent-stats">${stats.map(s=>`<button type="button" class="talent-stat-button ${filter===s[0]?'active':''}" onclick="TalentProgram.setAdminFilter('${s[0]}')"><i class="fas ${s[3]}"></i><span>${s[1]}</span><b>${s[2]}</b></button>`).join('')}</div><div class="talent-admin-toolbar"><input id="talent-admin-search" class="form-control" placeholder="بحث بالرقم أو الاسم أو الكود" value="${esc(q)}"><select id="talent-admin-filter" class="form-control"><option value="all">كل الحالات</option>${Object.entries(STATUSES).map(([k,v])=>`<option value="${k}" ${filter===k?'selected':''}>${v}</option>`).join('')}</select><button class="btn btn-outline" onclick="TalentProgram.resetAdminFilters()"><i class="fas fa-rotate-left"></i> إعادة التعيين</button><button class="btn btn-outline" onclick="TalentProgram.exportCSV()"><i class="fas fa-file-csv"></i> تصدير النتائج</button></div><div class="talent-admin-table table-wrap"><table class="data"><thead><tr><th>المرجع</th><th>الطالب</th><th>المجالات</th><th>التاريخ</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>${filtered.length?filtered.map(renderAdminRow).join(''):'<tr><td colspan="6" class="text-center">لا توجد طلبات مطابقة</td></tr>'}</tbody></table></div>`);
-    document.getElementById('talent-admin-search')?.addEventListener('input',renderAdmin);document.getElementById('talent-admin-filter')?.addEventListener('change',e=>{window._talentAdminFilter=e.target.value;renderAdmin();});
+    renderShell(root,`<header class="talent-admin-hero"><div><span class="talent-kicker">إدارة الوحدة</span><h1>متابعة طلبات برنامج دعم الموهوبين</h1><p>مراجعة الطلبات وتوثيق الإجراءات وتحديث الحالات وفق الصلاحيات.</p></div><i class="fas fa-star"></i></header><div class="talent-stats">${stats.map(s=>`<button type="button" class="talent-stat-button ${filter===s[0]?'active':''}" onclick="TalentProgram.setAdminFilter('${s[0]}')"><i class="fas ${s[3]}"></i><span>${s[1]}</span><b>${s[2]}</b></button>`).join('')}</div><div class="talent-admin-toolbar"><input id="talent-admin-search" class="form-control" placeholder="بحث بالرقم أو الاسم أو الكود" value="${esc(q)}"><select id="talent-admin-filter" class="form-control"><option value="all">كل الحالات</option>${Object.entries(STATUSES).map(([k,v])=>`<option value="${k}" ${filter===k?'selected':''}>${v}</option>`).join('')}</select><button class="btn btn-outline" onclick="TalentProgram.resetAdminFilters()"><i class="fas fa-rotate-left"></i> إعادة التعيين</button><button class="btn btn-outline" onclick="TalentProgram.exportCSV()"><i class="fas fa-file-csv"></i> تصدير النتائج</button></div><div class="talent-admin-table table-wrap" id="talent-admin-table">${adminTableHtml(filtered)}</div>`);
+    /* Round 10: البحث يحدِث الجدول فقط بعد توقف الكتابة 250ms — الحقل نفسه
+       لا يُعاد بناؤه، فلا يفقد تركيزه (نفس عطل بحث الصندوق). */
+    const searchEl=document.getElementById('talent-admin-search');
+    if(searchEl){let t=null;searchEl.addEventListener('input',()=>{clearTimeout(t);t=setTimeout(()=>{const f=window._talentAdminFilter||document.getElementById('talent-admin-filter')?.value||'all';const tbl=document.getElementById('talent-admin-table');if(tbl)tbl.innerHTML=adminTableHtml(filterAdminRows(adminCacheRows,searchEl.value,f));},250);});}
+    document.getElementById('talent-admin-filter')?.addEventListener('change',e=>{window._talentAdminFilter=e.target.value;renderAdmin();});
     root.querySelectorAll('[data-talent-detail]').forEach(button=>button.addEventListener('click',()=>openDetail(button.dataset.talentDetail)));
   }
   function renderAdminRow(r){const talents=r.talent?.talents||[];const last=r.history?.[r.history.length-1];return `<tr><td><b>${esc(r.id)}</b></td><td>${esc(r.studentName)}<small class="block text-muted">${esc(r.studentCode)} · ${esc(r.level||'—')} · ${esc(r.program||'—')}</small></td><td>${esc(talents.slice(0,2).join('، ')||'—')}${talents.length>2?` <small>+${talents.length-2}</small>`:''}</td><td>${r.createdAt?new Date(r.createdAt).toLocaleDateString('ar-EG'):'—'}<small class="text-muted">آخر تحديث: ${r.updatedAt?new Date(r.updatedAt).toLocaleDateString('ar-EG'):'—'}</small></td><td><span class="talent-badge status-${esc(r.status)}">${esc(statusLabel(r.status))}</span><small class="text-muted">${esc(last?.action||'بانتظار الإجراء')}</small></td><td><button type="button" class="btn btn-sm btn-outline" data-talent-detail="${esc(r.id)}">عرض</button></td></tr>`;}

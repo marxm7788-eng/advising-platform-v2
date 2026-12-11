@@ -48,6 +48,7 @@ html[data-theme="dark"] .hub-tab-count{background:rgba(91,157,255,.18);color:#bc
 .b-advising{background:rgba(13,148,136,.14);color:#0f766e;border:1px solid rgba(13,148,136,.4);font-weight:800}
 .b-affairs{background:rgba(217,119,6,.14);color:#92400e;border:1px solid rgba(217,119,6,.4);font-weight:800}
 .b-peer{background:rgba(139,92,246,.14);color:#6d28d9;border:1px solid rgba(139,92,246,.4);font-weight:800}
+.b-talent{background:rgba(217,70,159,.14);color:#9d174d;border:1px solid rgba(217,70,159,.4);font-weight:800}
 .v2-filters{display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.75rem}
 .v2-filter{padding:.42rem .9rem;border-radius:999px;border:1px solid var(--gl-edge,#d7e0ea);background:#fff;color:inherit;font-family:inherit;font-size:.8rem;font-weight:800;cursor:pointer}
 .v2-filter:hover{border-color:#2563eb}
@@ -56,6 +57,7 @@ html[data-theme="dark"] .v2-filter{background:#16283d;color:#dbe7f3}
 html[data-theme="dark"] .b-advising{color:#5eead4}
 html[data-theme="dark"] .b-affairs{color:#fbbf24}
 html[data-theme="dark"] .b-peer{color:#c4b5fd}
+html[data-theme="dark"] .b-talent{color:#f9a8d4}
 /* تمرير الشريط الجانبي: شريط نحيف وواضح */
 .sidebar-nav{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.28) transparent}
 .sidebar-nav::-webkit-scrollbar{width:6px}

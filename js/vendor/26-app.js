@@ -725,6 +725,16 @@
     }
     return adv;
   }
+  /* Round 10 — حساب عميد تجريبي محلي فقط (بدون كلمة مرور)، لاختبار لوحة العميد. */
+  function ensureDemoDean() {
+    const users = load('users', []);
+    let dean = users.find(u => u.username === 'demo-dean');
+    if (!dean) {
+      dean = { id: 'u_demo_dean', username: 'demo-dean', name: 'أ.د. حازم محمود علي المشنب (عميد تجريبي)', role: 'dean', roles: [{ code: 'dean' }], permissions: ['students.view', 'applications.view', 'applications.approve', 'applications.reject'], phone: '', email: 'demo-dean@local', is_active: true, isDemo: true, createdAt: new Date().toISOString() };
+      users.push(dean); save('users', users);
+    }
+    return dean;
+  }
   function seedDemoRequests() {
     const st = ensureDemoStudent(); const adv = ensureDemoAdvisor();
     const asg = load('assignments', {}); let asgChanged = false;
@@ -749,6 +759,10 @@
       if (kind === 'advisor') {
         const adv = ensureDemoAdvisor(); seedDemoRequests();
         currentUser = saveSession(adv);
+        if (window.DB && DB.ready) DB.ready().then(ok => { if (ok && DB.syncProfile) DB.syncProfile(currentUser).catch(() => {}); });
+      } else if (kind === 'dean') {
+        const dean = ensureDemoDean(); ensureDemoAdvisor(); seedDemoRequests();
+        currentUser = saveSession(dean);
         if (window.DB && DB.ready) DB.ready().then(ok => { if (ok && DB.syncProfile) DB.syncProfile(currentUser).catch(() => {}); });
       } else {
         const st = ensureDemoStudent(); ensureDemoAdvisor(); seedDemoRequests();
@@ -4937,6 +4951,25 @@ ${coverPage}${pages}
         <button class="btn btn-primary btn-sm mt-2" type="button" onclick="App.createUser()"><i class="fas fa-user-plus"></i> إنشاء الحساب</button>
       </div>`;
       view.insertBefore(bar, view.firstChild);
+      /* Round 10 — بطاقة نقل المنصب (حساب مرتبط بمنصب): عند تغيّر شاغل المنصب
+         يُنقل الدور وصندوقه وطلباته المعلّقة للشاغل الجديد تلقائياً لأن التوجيه
+         يتم حسب الدور؛ ويُسجَّل النقل في السجل أدناه. */
+      const tr = document.createElement('div');
+      tr.id = 'users-transfer-card';
+      tr.className = 'card mb-3';
+      tr.innerHTML = `<div class="card-body">
+        <div class="fw-bold"><i class="fas fa-right-left"></i> نقل منصب (حساب مرتبط بمنصب)</div>
+        <div class="text-xs text-muted mb-2">عند تغيّر شاغل المنصب (مدير، منسق، عميد…) يُنقل الدور وصندوقه وطلباته المعلّقة للشاغل الجديد تلقائياً، لأن التوجيه يتم حسب الدور. الشاغل القديم يفقد صلاحيات المنصب فوراً ويُسجَّل النقل في السجل أدناه.</div>
+        <div class="grid-3">
+          <div class="form-group"><label for="tr-role">المنصب</label><select class="form-control" id="tr-role" onchange="App.refreshTransferHolders()"></select></div>
+          <div class="form-group"><label for="tr-current">الشاغل الحالي</label><input class="form-control" id="tr-current" readonly placeholder="—"></div>
+          <div class="form-group"><label for="tr-new">الشاغل الجديد *</label><select class="form-control" id="tr-new"></select></div>
+          <div class="form-group"><label for="tr-old-role">دور الشاغل القديم بعد النقل</label><select class="form-control" id="tr-old-role"></select></div>
+        </div>
+        <button class="btn btn-primary btn-sm mt-2" type="button" onclick="App.transferRole()"><i class="fas fa-right-left"></i> نقل المنصب</button>
+        <div id="tr-history" class="mt-3"></div>
+      </div>`;
+      view.insertBefore(tr, bar.nextSibling);
     } else if (document.getElementById('nu-role')) {
       document.getElementById('nu-role').innerHTML = roleOpts;
     }
@@ -4950,6 +4983,71 @@ ${coverPage}${pages}
         <td>${arEsc(u.phone || '—')}</td>
       </tr>`
     ).join('') || '<tr><td colspan="5" class="text-muted">لا يوجد مستخدمون</td></tr>';
+    refreshTransferHolders(users);
+  }
+
+  /* Round 10 — نقل المنصب بين شخصين (مدير النظام فقط). */
+  const TRANSFER_ROLES = ['advisor', 'coordinator', 'manager', 'vice', 'dean', 'peer_coordinator', 'peer_director', 'dept_head'];
+  function refreshTransferHolders(users) {
+    const roleSel = document.getElementById('tr-role');
+    if (!roleSel) return;
+    const list = users || load('users', []);
+    const curRole = roleSel.value || 'manager';
+    roleSel.innerHTML = TRANSFER_ROLES.map(r => `<option value="${r}" ${r === curRole ? 'selected' : ''}>${arEsc(roleName(r))}</option>`).join('');
+    const role = roleSel.value;
+    const holder = list.find(u => u.role === role);
+    const cur = document.getElementById('tr-current');
+    if (cur) cur.value = holder ? `${holder.name} (${holder.username})` : '— لا يوجد شاغل حالي —';
+    const nw = document.getElementById('tr-new');
+    if (nw) nw.innerHTML = list.filter(u => !holder || u.username !== holder.username).map(u => `<option value="${u.username}">${arEsc(u.name)} (${arEsc(u.username)}) — ${arEsc(roleName(u.role))}</option>`).join('') || '<option value="">— لا يوجد مستخدمون —</option>';
+    const old = document.getElementById('tr-old-role');
+    if (old) old.innerHTML = loadRoles().map(r => `<option value="${r.id}" ${r.id === 'advisor' ? 'selected' : ''}>${arEsc(r.nameAr)}</option>`).join('');
+    const hist = document.getElementById('tr-history');
+    if (hist) {
+      const logs = load('role_transfers', []);
+      hist.innerHTML = logs.length ? `<div class="fw-bold mb-1">سجل عمليات النقل</div>` + logs.slice(-8).reverse().map(l => `<div class="text-sm text-muted">• ${arEsc(l.at)} — منصب «${arEsc(l.roleLabel)}» من ${arEsc(l.fromName)} إلى ${arEsc(l.toName)}؛ الشاغل القديم أصبح «${arEsc(l.oldNewLabel)}» (بواسطة ${arEsc(l.by || 'مدير النظام')})</div>`).join('') : '<div class="text-sm text-muted">لا توجد عمليات نقل مسجلة بعد.</div>';
+    }
+  }
+
+  async function transferRole() {
+    if (!can('users.manage') && currentUser.role !== 'admin') return toast('لا صلاحية', 'err');
+    const role = document.getElementById('tr-role')?.value;
+    const newUsername = document.getElementById('tr-new')?.value;
+    const oldNewRole = document.getElementById('tr-old-role')?.value || 'advisor';
+    if (!role || !newUsername) return toast('اختر المنصب والشاغل الجديد', 'err');
+    /* اقرأ المستخدمين من قاعدة البيانات في وضع الخادم حتى لا تكون القائمة محلية قديمة. */
+    let users = load('users', []);
+    if (window.DB && DB.isOnline()) { try { const dbUsers = await DB.listUsers(); if (dbUsers && dbUsers.length) users = dbUsers; } catch (_) {} }
+    const holder = users.find(u => u.role === role);
+    const newcomer = users.find(u => u.username === newUsername);
+    if (!newcomer) return toast('الشاغل الجديد غير موجود', 'err');
+    if (holder && holder.username === newUsername) return toast('الشاغل الجديد هو نفسه الشاغل الحالي', 'err');
+    if (!confirm(`نقل منصب «${roleName(role)}» ${holder ? `من ${holder.name} ` : ''}إلى ${newcomer.name}؟ الشاغل القديم سيفقد صلاحيات المنصب فوراً.`)) return;
+    /* الخادم أولاً (إن وُجد)، ثم المحلي — حتى لا يبقى الدور في مكانين. */
+    if (window.DB && DB.isOnline()) {
+      try {
+        const r1 = await DB.updateUserRole(newUsername, role);
+        if (!r1.ok) return toast('فشل النقل على السحابة: ' + (r1.error || ''), 'err');
+        if (holder) { const r2 = await DB.updateUserRole(holder.username, oldNewRole); if (!r2.ok) toast('نُقل المنصب لكن تعذّر تغيير دور الشاغل القديم على السحابة', 'err'); }
+      } catch (e) { return toast('تعذّر الاتصال بقاعدة البيانات — لم يتم النقل', 'err'); }
+    }
+    if (holder) holder.role = oldNewRole;
+    newcomer.role = role;
+    save('users', users);
+    /* إذا كان المنصب مرشداً أكاديمياً، تنتقل إسنادات طلابه للشاغل الجديد. */
+    if (role === 'advisor' && holder) {
+      const asg = load('assignments', {});
+      Object.keys(asg).forEach(k => { if (asg[k] === holder.username) asg[k] = newUsername; });
+      save('assignments', asg);
+      if (window.DB && DB.isOnline()) { try { for (const k of Object.keys(asg)) if (asg[k] === newUsername) await DB.setAssignment(k, newUsername); } catch (_) {} }
+    }
+    const logs = load('role_transfers', []);
+    logs.push({ role, roleLabel: roleName(role), fromName: holder ? holder.name : '—', toName: newcomer.name, oldNewLabel: roleName(oldNewRole), by: currentUser.name, at: new Date().toLocaleString('ar-EG') });
+    save('role_transfers', logs);
+    await notifyUser(newUsername, `أصبحت شاغل منصب «${roleName(role)}» — صندوق المنصب وطلباته المعلّقة انتقلت إليك.`, { title: 'نقل منصب', type: 'success' });
+    if (holder) await notifyUser(holder.username, `تم نقل منصب «${roleName(role)}» منك إلى ${newcomer.name}، وأصبح دورك «${roleName(oldNewRole)}».`, { title: 'نقل منصب', type: 'info' });
+    toast('تم نقل المنصب بنجاح');
+    renderUsersMgmt();
   }
 
   async function createUser() {
@@ -5625,7 +5723,7 @@ ${coverPage}${pages}
     viewRequest, process, goBackDetail, loadStore: load, saveStore: save, statusInfo, progressHTML, canAction, canViewRequest, wfLevel, wfOf, notifyRoute, roleName, loadRoles,
     addGPARow, updateGPAPreview, gpaSetMode, gpaExcelPick, gpaExcelApply, gpaExcelClear, gpaSelectSection, gpaSelectProgram, gpaAddTerm, gpaRemoveTerm, gpaTermChange, gpaDraftChange, gpaCommitCourse, gpaRemoveCourse, gpaAddAcademicYear, gpaRemoveAcademicYear,
     togglePeriod, assignOne, bulkAssign,
-    changePassword, doStudentSearch, showStudentDetail, exportPDF,
+    changePassword, doStudentSearch, showStudentDetail, exportPDF, transferRole, refreshTransferHolders,
     renderStaffInbox, renderDeanDashboard, getCurrentUser: () => currentUser,
     getCurrentView: () => currentView, getViewTitle: viewTitle, getRoleName: () => currentUser ? roleName(currentUser.role) : 'الرئيسية',
     getNavigationPages, getEnvironmentStatus,

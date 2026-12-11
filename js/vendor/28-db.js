@@ -619,6 +619,14 @@
     return { ok: !error, error: error?.message };
   }
 
+  /* Round 10 — نقل منصب: تغيير دور مستخدم (المنصب ينتقل لشخص آخر). التوجيه
+     في التطبيق يتم حسب الدور، فالطلبات المعلقة تتبع الدور تلقائياً. */
+  async function updateUserRole(username, role) {
+    if (!online) return { ok: false };
+    const { error } = await client.from('profiles').update({ role, updated_at: new Date().toISOString() }).eq('username', username);
+    return { ok: !error, error: error?.message };
+  }
+
   window.DB = {
     init, isOnline: () => online,
     ready: () => readyPromise || Promise.resolve(online),
@@ -656,6 +664,6 @@
     listStudents, listUsers,
     listPeerAdvisors, savePeerAdvisor, deletePeerAdvisor,
     pushNotification, listNotifications, markNotificationsRead,
-    getSiteContent, saveSiteContent, changePassword
+    getSiteContent, saveSiteContent, changePassword, updateUserRole
   };
 })();

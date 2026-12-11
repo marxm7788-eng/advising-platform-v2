@@ -193,15 +193,33 @@
   async function renderTrack(id, code) {
     const el = root('ss-track'); if (!el) return;
     el.innerHTML = `<div class="card"><div class="card-header"><div class="fw-extrabold">متابعة حالة الطلب</div></div><div class="card-body">
-      <p class="text-sm text-muted">متابعة موحدة: أدخل رقم طلب إرشاد أكاديمي أو إرشاد أقران (REQ-…) أو رقم طلب شؤون طلاب (SCI-…).</p>
+      <p class="text-sm text-muted">متابعة موحدة: أدخل رقم طلب إرشاد أكاديمي أو إرشاد أقران (REQ-…) أو رقم طلب موهوبين (TAL-…) أو رقم طلب شؤون طلاب (SCI-…).</p>
       <form onsubmit="StudentServices.lookup(event)" class="grid-2" style="align-items:end">
-        ${field('رقم الطلب', true, `<input class="form-control" id="ss-t-id" dir="ltr" style="text-align:right" placeholder="REQ-… أو SCI-2026-XXXXXX" value="${esc(id || '')}">`)}
+        ${field('رقم الطلب', true, `<input class="form-control" id="ss-t-id" dir="ltr" style="text-align:right" placeholder="REQ-… أو TAL-… أو SCI-2026-XXXXXX" value="${esc(id || '')}">`)}
         ${field('كود المتابعة', false, `<input class="form-control" id="ss-t-code" dir="ltr" style="text-align:right" inputmode="numeric" placeholder="6 أرقام" value="${esc(code || '')}">`, 'مطلوب لطلبات شؤون الطلاب فقط — طلبات الإرشاد تُتابَع برقم الطلب فقط.')}
         <div class="form-group"><button class="btn btn-primary" type="submit">عرض الحالة والرد</button></div></form>${dbDiagHtml()}</div></div><div id="ss-track-result">${id ? '<div class="empty">جاري البحث...</div>' : ''}</div>`;
     if (id) { const box = document.getElementById('ss-track-result'); if (box) box.innerHTML = await result(id, code); }
   }
+  /* Round 10: نتيجة متابعة طلب موهوبين — حالته من آلة حالات الموهوبين،
+     ورابطه صفحة البرنامج لا تفاصيل مسار الاعتماد. */
+  const TALENT_STATUS_AR = { pending_advisor: 'جديد', under_review: 'قيد المراجعة', needs_completion: 'يحتاج استكمالاً', interview: 'بانتظار التقييم', accepted: 'مقبول', deferred: 'مؤجل', rejected: 'غير مقبول', withdrawn: 'مسحوب' };
+  function talentResult(r) {
+    const hist = (r.history || []).map(h => `<div class="text-sm" style="border-right:3px solid var(--blue);padding:.4rem .7rem;margin-bottom:.4rem"><b>${esc(h.by || '')}</b> — ${esc(h.action || '')}<div class="text-xs text-muted">${h.at ? fmt(h.at) : ''}${h.note ? ' — ' + esc(h.note) : ''}</div></div>`).join('');
+    const label = TALENT_STATUS_AR[r.status] || 'قيد المعالجة';
+    return `<div class="card mt-3"><div class="card-header flex items-center justify-between"><div><div class="text-xs text-muted">طلب دعم الموهوبين</div><div class="fw-extrabold" dir="ltr">${esc(r.id)}</div></div><span class="badge b-talent">دعم الموهوبين</span> <span class="badge badge-blue">${esc(label)}</span></div><div class="card-body">
+      <div class="grid-2 text-sm"><div><span class="text-muted">الطلب:</span> <b>${esc(r.formTitle || 'التسجيل في برنامج دعم الموهوبين')}</b></div><div><span class="text-muted">الطالب:</span> <b>${esc(r.studentName || '')}</b></div><div><span class="text-muted">تاريخ التقديم:</span> <b>${r.createdAt ? fmt(r.createdAt) : '—'}</b></div><div><span class="text-muted">آخر تحديث:</span> <b>${r.updatedAt ? fmt(r.updatedAt) : '—'}</b></div></div>
+      ${hist ? `<div class="mt-3"><div class="text-muted text-sm mb-1">سجل القرارات</div>${hist}</div>` : ''}
+      <div class="mt-3"><button class="btn btn-outline btn-sm" onclick="App.navigate('talent-program')">فتح صفحة برنامج الموهوبين</button></div></div></div>`;
+  }
   async function result(id, code) {
     const rawId = String(id || '').trim();
+    /* Round 10: أرقام TAL-… هي طلبات موهوبين — كانت تسقط في فرع شؤون الطلاب
+       فلا تُوجد أبداً. تُتابَع برقم الطلب فقط مع فحص النطاق كغيرها. */
+    if (/^tal-/i.test(rawId)) {
+      const adv = await findAdvising(rawId);
+      if (adv && (!window.App || !App.canViewRequest || App.canViewRequest(adv))) return talentResult(adv);
+      return `<div class="card mt-3"><div class="card-body"><div class="empty"><i class="fas fa-circle-question"></i>لم يتم العثور على طلب موهوبين بهذا الرقم. تأكد من رقم الطلب.</div></div></div>`;
+    }
     if (/^req-/i.test(rawId)) {
       const adv = await findAdvising(rawId);
       /* Round 10: المتابعة لا تكشف طلباً خارج نطاق المستخدم — يُعامل كغير موجود

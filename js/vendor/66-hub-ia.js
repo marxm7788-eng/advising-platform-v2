@@ -345,12 +345,16 @@
       svc = dbSvc.concat(svc.filter(r => !r.isDemoSeed && !dbSvcIds.has(r.id)));
     }
     const rows = [];
+    /* Round 10: طلبات الموهوبين نوع مستقل في «طلباتي» — شارة «دعم الموهوبين»
+       ورابط لصفحة البرنامج، وحالتها من آلة حالات الموهوبين لا من مسار الاعتماد. */
+    const TALENT_STATUS = { pending_advisor: 'جديد', under_review: 'قيد المراجعة', needs_completion: 'يحتاج استكمالاً', interview: 'بانتظار التقييم', accepted: 'مقبول', deferred: 'مؤجل', rejected: 'غير مقبول', withdrawn: 'مسحوب' };
     mine.forEach(r => {
       const st = (App().statusInfo && App().statusInfo(r)) || {};
+      const isTalent = r.type === 'talent-registration';
       rows.push({
-        at: r.createdAt || 0, id: r.id || '', kind: (r.type === 'peer' ? 'peer' : 'advising'), source: (r.type === 'peer' ? 'إرشاد أقران' : 'إرشاد أكاديمي'), title: r.formTitle || 'طلب إرشاد أكاديمي',
-        status: st.label || 'قيد المعالجة', tone: r.status === 'executed' ? 'ok' : r.status === 'rejected' ? 'err' : 'wait',
-        view: 'my-requests', id2: r.id,
+        at: r.createdAt || 0, id: r.id || '', kind: (r.type === 'peer' ? 'peer' : isTalent ? 'talent' : 'advising'), source: (r.type === 'peer' ? 'إرشاد أقران' : isTalent ? 'دعم الموهوبين' : 'إرشاد أكاديمي'), title: r.formTitle || 'طلب إرشاد أكاديمي',
+        status: isTalent ? (TALENT_STATUS[r.status] || 'قيد المعالجة') : (st.label || 'قيد المعالجة'), tone: isTalent ? (r.status === 'accepted' ? 'ok' : r.status === 'rejected' ? 'err' : 'wait') : (r.status === 'executed' ? 'ok' : r.status === 'rejected' ? 'err' : 'wait'),
+        view: isTalent ? 'talent-program' : 'my-requests', id2: r.id,
         program: r.program || '', dept: (window.FOSDept ? FOSDept.ofRequest(r).id : ''), deptName: (window.FOSDept ? FOSDept.ofRequest(r).nameAr : '')
       });
     });
@@ -363,7 +367,7 @@
       });
     });
     rows.sort((a, b) => new Date(b.at || 0) - new Date(a.at || 0));
-    const counts = { all: rows.length, advising: rows.filter(r => r.kind === 'advising').length, peer: rows.filter(r => r.kind === 'peer').length, affairs: rows.filter(r => r.kind === 'affairs').length };
+    const counts = { all: rows.length, advising: rows.filter(r => r.kind === 'advising').length, peer: rows.filter(r => r.kind === 'peer').length, affairs: rows.filter(r => r.kind === 'affairs').length, talent: rows.filter(r => r.kind === 'talent').length };
     const shown = rows.filter(r => (unifiedFilter === 'all' || r.kind === unifiedFilter) && (unifiedDept === 'all' || (r.dept || '') === unifiedDept) && (unifiedProgram === 'all' || (r.program || '') === unifiedProgram));
     /* Round 7: أي خطأ في قراءة قاعدة البيانات يظهر للمستخدم مع زر إعادة محاولة */
     const serverErrorHtml = serverError
@@ -376,6 +380,7 @@
       '<button type="button" class="v2-filter' + (unifiedFilter === 'all' ? ' active' : '') + '" onclick="FOSHub.setUnifiedFilter(\'all\')">الكل (' + counts.all + ')</button>' +
       '<button type="button" class="v2-filter' + (unifiedFilter === 'advising' ? ' active' : '') + '" onclick="FOSHub.setUnifiedFilter(\'advising\')">إرشاد أكاديمي (' + counts.advising + ')</button>' +
       '<button type="button" class="v2-filter' + (unifiedFilter === 'peer' ? ' active' : '') + '" onclick="FOSHub.setUnifiedFilter(\'peer\')">إرشاد أقران (' + counts.peer + ')</button>' +
+      '<button type="button" class="v2-filter' + (unifiedFilter === 'talent' ? ' active' : '') + '" onclick="FOSHub.setUnifiedFilter(\'talent\')">دعم الموهوبين (' + counts.talent + ')</button>' +
       '<button type="button" class="v2-filter' + (unifiedFilter === 'affairs' ? ' active' : '') + '" onclick="FOSHub.setUnifiedFilter(\'affairs\')">شؤون طلاب (' + counts.affairs + ')</button>' +
       '<select class="form-control" style="width:auto" onchange="FOSHub.setUnifiedDept(this.value)"><option value="all">كل الأقسام</option>' + deptOpts + '</select>' +
       '<select class="form-control" style="width:auto" onchange="FOSHub.setUnifiedProgram(this.value)"><option value="all">كل البرامج</option>' + progOpts + '</select>' +
@@ -403,7 +408,7 @@
     const done = rows.filter(r => r.tone === 'ok').length;
     const listHtml = shown.length ? shown.map((r) => '<div class="list-item ov-latest-row" data-unified-id="' + esc(r.id) + '" data-unified-kind="' + r.kind + '">' +
         '<div class="ov-latest-main"><b>' + esc(r.title) + '</b>' +
-        '<small>' + esc(r.id) + ' · ' + fmtDate(r.at) + '</small><div><span class="badge ' + (r.kind === 'peer' ? 'b-peer' : r.kind === 'advising' ? 'b-advising' : 'b-affairs') + '">' + esc(r.source) + '</span>' + ((r.deptName || r.program) ? ' <span class="text-xs text-muted">' + esc([r.deptName, r.program].filter(Boolean).join(' · ')) + '</span>' : '') + '</div></div>' +
+        '<small>' + esc(r.id) + ' · ' + fmtDate(r.at) + '</small><div><span class="badge ' + (r.kind === 'peer' ? 'b-peer' : r.kind === 'talent' ? 'b-talent' : r.kind === 'advising' ? 'b-advising' : 'b-affairs') + '">' + esc(r.source) + '</span>' + ((r.deptName || r.program) ? ' <span class="text-xs text-muted">' + esc([r.deptName, r.program].filter(Boolean).join(' · ')) + '</span>' : '') + '</div></div>' +
         '<span class="badge ' + (r.tone === 'ok' ? 'badge-green' : r.tone === 'err' ? 'badge-red' : 'badge-blue') + '">' + esc(r.status) + '</span>' +
         '</div>').join('') : '<div class="empty"><i class="fas fa-inbox"></i>لا توجد طلبات في هذا التصنيف</div>';
     root.innerHTML = serverErrorHtml + dbDiagHtml() + filtersHtml +
@@ -417,6 +422,7 @@
         const r = rows.find(x => x.id === el.getAttribute('data-unified-id') && x.kind === el.getAttribute('data-unified-kind'));
         if (!r) return;
         if (r.view === 'ss-track' && window.StudentServices) window.StudentServices.openTrack(r.id2, r.code);
+        else if (r.view === 'talent-program' && App().navigate) App().navigate('talent-program');
         else if (App().viewRequest) App().viewRequest(r.id2, 'requests-all');
       });
     });
