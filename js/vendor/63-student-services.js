@@ -204,7 +204,9 @@
     const rawId = String(id || '').trim();
     if (/^req-/i.test(rawId)) {
       const adv = await findAdvising(rawId);
-      if (adv) return advisingResult(adv);
+      /* Round 10: المتابعة لا تكشف طلباً خارج نطاق المستخدم — يُعامل كغير موجود
+         حتى لا يتيح رقم الطلب وحده الاطلاع على طلبات الآخرين. */
+      if (adv && (!window.App || !App.canViewRequest || App.canViewRequest(adv))) return advisingResult(adv);
       const errs = (window.DB && DB.getReadErrors) ? DB.getReadErrors() : {};
       if (dbOnline() && Object.keys(errs).length) {
         return `<div class="card mt-3"><div class="card-body"><div class="empty"><i class="fas fa-triangle-exclamation"></i>تعذّر الوصول إلى قاعدة البيانات (${esc(Object.values(errs).join('؛ '))}). أعد المحاولة بعد قليل.</div></div></div>`;

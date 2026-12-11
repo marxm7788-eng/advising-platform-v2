@@ -213,8 +213,12 @@
     if (window.DB && DB.readyTimed) { try { await DB.readyTimed(8000); } catch (_) {} }
     else if (window.DB && DB.ready) { try { await DB.ready(); } catch (_) {} }
     serverMode = !!(window.DB && DB.isOnline && DB.isOnline());
-    if (serverMode) {
-      try { dbReqs = (await DB.listApplications({})) || []; }
+    /* Round 10: شؤون الطلاب لا تقرأ طلبات الإرشاد من قاعدة البيانات إطلاقاً —
+       طلباتها في مكتب شؤون الطلاب (ss-desk). المنسق يُصفّى قسمه على الخادم. */
+    if (serverMode && me().role !== 'affairs') {
+      const qf = {};
+      if (me().role === 'coordinator' && me().dept) qf.dept = me().dept;
+      try { dbReqs = (await DB.listApplications(qf)) || []; }
       catch (e) { dbError = (e && (e.message || String(e))) || 'تعذر الاتصال'; }
       if (!dbError && window.DB.getReadErrors) {
         const errs = DB.getReadErrors();
@@ -223,13 +227,20 @@
     }
     const localReqs = (get('requests', []) || []).map(x => x);
     const dbIds = new Set(dbReqs.map(r => r.id));
-    const reqs = serverMode
+    let reqs = serverMode
       ? dbReqs.concat(localReqs.filter(r => !r.isDemoSeed && !dbIds.has(r.id)))
       : localReqs;
+    /* Round 10 — نطاق الصندوق: كل دور يرى طلبات نطاقه فقط (App.canViewRequest:
+       المرشد طلابه المُسندون، المنسق قسمه، الإدارة العليا الكلية كلها).
+       طلبات الموهوبين تُدار من talent-admin وليست في هذا الصندوق. */
+    reqs = reqs.filter(r => { try { return window.App && App.canViewRequest ? App.canViewRequest(r) : true; } catch (_) { return true; } });
+    reqs = reqs.filter(r => r.type !== 'talent-registration');
     const forms = [...new Set(reqs.map(r => r.formTitle).filter(Boolean))];
     const q = inboxState.q.trim().toLocaleLowerCase('ar');
     let list = reqs.filter(r => inTerm(r, inboxState.term));
-    if (me().role === 'advisor') list = list.filter(r => !r.advisorUsername || r.advisorUsername === me().username || true);
+    const affairsNote = me().role === 'affairs'
+      ? `<div class="alert alert-info" role="note"><i class="fas fa-circle-info"></i> طلبات شؤون الطلاب (للطلاب والخريجين) تُدار من <b>مكتب شؤون الطلاب</b> وليس من هذا الصندوق. <button type="button" class="btn btn-sm btn-primary" onclick="App.navigate('ss-desk')">فتح مكتب شؤون الطلاب</button></div>`
+      : '';
     const st = inboxState.status;
     const rows = list.filter(r => (st === 'all' || (st === 'mine' && mine(r)) || (st === 'open' && !['executed', 'rejected'].includes(r.status)) || (st === 'executed' && r.status === 'executed') || (st === 'rejected' && r.status === 'rejected'))
       && (inboxState.form === 'all' || r.formTitle === inboxState.form)
@@ -239,7 +250,7 @@
     const errHtml = (serverMode && dbError)
       ? `<div class="alert alert-warn" role="alert"><i class="fas fa-triangle-exclamation"></i> تعذّر تحميل بعض الطلبات من قاعدة البيانات: ${esc(dbError)} <button type="button" class="btn btn-sm btn-outline" onclick="App.navigate('staff-inbox')">إعادة المحاولة</button></div>`
       : '';
-    v.innerHTML = pageHead('fa-inbox', 'صندوق الطلبات', 'الطلبات الواردة حسب مسار الاعتماد: مرشد ← منسق القسم ← مدير الوحدة ← وكيل الكلية ← العميد') + errHtml + inboxDiagHtml() + `
+    v.innerHTML = pageHead('fa-inbox', 'صندوق الطلبات', 'الطلبات الواردة حسب مسار الاعتماد: مرشد ← منسق القسم ← مدير الوحدة ← وكيل الكلية ← العميد') + errHtml + inboxDiagHtml() + affairsNote + `
       <div class="adx-mini-stats mb-3"><div><b>${cnt(mine)}</b><span>بانتظار إجرائي</span></div><div><b>${cnt(r => !['executed', 'rejected'].includes(r.status))}</b><span>مفتوحة</span></div><div><b>${cnt(r => r.status === 'executed')}</b><span>معتمدة</span></div><div><b>${cnt(r => r.status === 'rejected')}</b><span>مرفوضة</span></div></div>
       <div class="adx-filters">
         <input type="search" class="form-control" id="ib-q" placeholder="بحث بالاسم أو الكود أو رقم الطلب" value="${esc(inboxState.q)}">
@@ -256,9 +267,24 @@
 
   /* ========== البحث عن مستخدم ========== */
   const userState = { type: 'all', q: '', program: 'all', level: 'all' };
-  function renderUserSearch() {
+  async function renderUserSearch() {
     const v = document.getElementById('view-students-search');
-    const users = get('users', []) || [];
+    /* Round 10: البحث يُقرأ من قاعدة البيانات في وضع الخادم، ومقيّد بالنطاق —
+       المرشد يرى طلابه المُسندين فقط، المنسق طلاب قسمه، شؤون الطلاب الطلاب فقط. */
+    let users = [];
+    if (window.DB && DB.readyTimed) { try { await DB.readyTimed(8000); } catch (_) {} }
+    else if (window.DB && DB.ready) { try { await DB.ready(); } catch (_) {} }
+    if (window.DB && DB.isOnline && DB.isOnline()) { try { users = (await DB.listUsers()) || []; } catch (_) { users = []; } }
+    if (!users.length) users = get('users', []) || [];
+    const myRole = me().role, myDept = me().dept || '';
+    if (myRole === 'advisor') {
+      const asg = get('assignments', {}) || {};
+      users = users.filter(u => u.role === 'student' && (asg[u.code || u.username] === me().username || asg[u.code || u.username] === me().id || u.advisor === me().username || u.advisor === me().id));
+    } else if (myRole === 'coordinator' && myDept) {
+      users = users.filter(u => u.role === 'student' && (u.dept || '') === myDept);
+    } else if (myRole === 'affairs') {
+      users = users.filter(u => u.role === 'student');
+    }
     const roles = (App.loadRoles && App.loadRoles()) || [];
     const q = userState.q.trim().toLocaleLowerCase('ar');
     const progs = [...new Set(users.map(u => u.program || u.dept).filter(Boolean))];

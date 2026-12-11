@@ -188,6 +188,7 @@
     if (filters.studentCode) q = q.eq('student_code', filters.studentCode);
     if (filters.advisor) q = q.eq('advisor_username', filters.advisor);
     if (filters.status) q = q.eq('status', filters.status);
+    if (filters.dept) q = q.eq('dept_id', filters.dept);
     let data, error;
     try { ({ data, error } = await withTimeout(q, 'listApplications')); }
     catch (e) { noteReadError('applications', e); console.error(e); return []; }

@@ -1016,7 +1016,12 @@
     if (viewId === 'settings') viewId = 'student-profile';
     const isDetail = viewId === 'request-detail' && currentUser && (canPage('my-requests') || canPage('staff-inbox') || canPage('dean-dashboard'));
     const isFormFill = viewId === 'form-fill' && currentUser && currentUser.role === 'student' && canPage('forms-list');
-    if (!currentUser || (!isDetail && !isFormFill && !canPage(viewId))) viewId = defaultView();
+    if (!currentUser || (!isDetail && !isFormFill && !canPage(viewId))) {
+      /* Round 10: رفض واضح بدل إعادة التوجيه الصامتة — يعرف المستخدم أن الصفحة
+         غير متاحة لدوره بدل أن يظن أن الزر أو الرابط لا يعمل. */
+      if (currentUser && viewId !== defaultView()) toast('هذه الصفحة غير متاحة لدورك الحالي', 'err');
+      viewId = defaultView();
+    }
     if (!document.getElementById('view-' + viewId)) viewId = defaultView();
     currentView = viewId;
     if (push) {
@@ -4427,6 +4432,27 @@ ${coverPage}${pages}
     return true;
   }
 
+  /* Round 10 — نطاق رؤية الطلب (أمن الأدوار): لا يرى المستخدم إلا طلبات نطاقه.
+     الطالب طلباته فقط؛ المرشد طلبات طلابه المُسندين؛ المنسق طلبات قسمه؛
+     الإدارة العليا (مدير الوحدة/الوكيل/العميد/مدير النظام) نطاق الكلية كلها؛
+     شؤون الطلاب لا ترى طلبات الإرشاد الأكاديمي إطلاقاً — طلباتها في مكتب
+     شؤون الطلاب (ss-desk). هذا فحص واجهة أمامية فقط؛ التنفيذ الحقيقي يحتاج
+     Supabase Auth وسياسات RLS مقيّدة (انظر supabase/SECURITY-NEXT.md). */
+  function canViewRequest(r) {
+    if (!r || !currentUser) return false;
+    const u = currentUser;
+    if (u.role === 'admin' || u.role === 'dean' || u.role === 'vice' || u.role === 'manager') return true;
+    if (u.role === 'affairs') return false;
+    if (u.role === 'student') return String(r.studentCode || '') === String(u.code || '') || String(r.studentUsername || '') === String(u.username || '');
+    if (u.role === 'advisor') return advisorMatches(r, u) || canAction(r);
+    if (u.role === 'coordinator' || u.role === 'peer_coordinator') {
+      if (!u.dept) return canAction(r);
+      return (deptOfRequest(r).id || r.dept || '') === u.dept;
+    }
+    if (u.role === 'peer_advisor' || u.role === 'peer_director' || u.role === 'dept_head') return canAction(r);
+    return canAction(r);
+  }
+
   async function viewRequest(id, back) {
     detailBack = back || 'my-requests';
     let r = null;
@@ -4438,6 +4464,8 @@ ${coverPage}${pages}
       r = load('requests', []).find(x => x.id === id);
     }
     if (!r) return toast('الطلب غير موجود', 'err');
+    /* Round 10: لا تُعرض تفاصيل طلب خارج نطاق المستخدم — حتى عند فتحه برقمه مباشرة. */
+    if (!canViewRequest(r)) { toast('هذا الطلب ليس ضمن نطاقك', 'err'); navigate(detailBack && canPage(detailBack) ? detailBack : defaultView()); return; }
     const st = statusInfo(r);
     const mayAct = canAction(r);
     let actions = '';
@@ -4517,6 +4545,7 @@ ${coverPage}${pages}
       r = requests[idx];
     }
     if (!r) return toast('الطلب غير موجود', 'err');
+    if (!canViewRequest(r)) return toast('هذا الطلب ليس ضمن نطاقك', 'err');
     if (!canAction(r)) return toast('لا يلزم اعتماد منك على هذا الطلب', 'err');
     const step = S.workflow[r.currentStep];
     const me = wfLevel(currentUser.role);
@@ -4709,6 +4738,15 @@ ${coverPage}${pages}
       students = load('users', []).filter(u => u.role === 'student');
     }
     const stu = students.find(u => String(u.code || u.student_code || u.username) === String(code));
+    /* Round 10: لا يعرض سجل طالب خارج نطاق المستخدم (المرشد: طلابه المُسندون فقط). */
+    if (stu && currentUser && currentUser.role === 'advisor') {
+      const asg = load('assignments', {});
+      const ok = asg[code] === currentUser.username || asg[code] === currentUser.id || stu.advisor === currentUser.username || stu.advisor === currentUser.id;
+      if (!ok) { toast('هذا الطالب ليس ضمن طلابك المُسندين', 'err'); navigate('staff-inbox'); return; }
+    }
+    if (stu && currentUser && currentUser.role === 'coordinator' && currentUser.dept && (stu.dept || '') !== currentUser.dept) {
+      toast('هذا الطالب ليس ضمن قسمك', 'err'); navigate('staff-inbox'); return;
+    }
     document.getElementById('topbar-title').textContent = (stu ? (stu.name || stu.full_name) : code) + ' — الطلبات';
     const target = document.getElementById('dean-request-list') || document.getElementById('dean-students');
     if (target) target.innerHTML = `<button type="button" class="btn btn-sm btn-outline mb-3" onclick="App.navigate('dean-dashboard')"><i class="fas fa-arrow-right"></i> العودة إلى لوحة العميد</button>` + (reqs.length ? reqs.map(r => {
@@ -4733,16 +4771,26 @@ ${coverPage}${pages}
     document.getElementById('search-results').innerHTML = '';
   }
 
-  function doStudentSearch() {
+  async function doStudentSearch() {
     const q = document.getElementById('student-search-q').value.trim().toLowerCase();
     if (!q) return;
-    const results = load('users', []).filter(u =>
-      u.role === 'student' && (
-        (u.name && u.name.includes(q)) ||
-        (u.code && u.code.includes(q)) ||
-        (u.username && u.username.includes(q))
-      )
+    /* Round 10: البحث عن طالب مقيّد بالنطاق — المرشد يرى طلابه المُسندين فقط،
+       والمنسق يرى طلاب قسمه فقط؛ ويُقرأ من قاعدة البيانات في وضع الخادم. */
+    let pool = [];
+    if (window.DB && DB.isOnline()) { try { pool = await DB.listStudents(); } catch (_) { pool = []; } }
+    if (!pool.length) pool = load('users', []).filter(u => u.role === 'student');
+    const me = currentUser || {};
+    let results = pool.filter(u =>
+      (u.name && String(u.name).toLowerCase().includes(q)) ||
+      (u.code && String(u.code).toLowerCase().includes(q)) ||
+      (u.username && String(u.username).toLowerCase().includes(q))
     );
+    if (me.role === 'advisor') {
+      const asg = load('assignments', {});
+      results = results.filter(s => asg[s.code || s.username] === me.username || asg[s.code || s.username] === me.id || s.advisor === me.username || s.advisor === me.id);
+    } else if (me.role === 'coordinator' && me.dept) {
+      results = results.filter(s => (s.dept || '') === me.dept);
+    }
     document.getElementById('search-results').innerHTML = results.length
       ? results.map(s => {
         const gpaInfo = s.grades ? calcGPA(s.grades) : { gpa: s.gpa || 0 };
@@ -4859,6 +4907,7 @@ ${coverPage}${pages}
           <div class="form-group"><label for="nu-user">اسم المستخدم</label><input class="form-control" id="nu-user" required autocomplete="off" placeholder="اسم الدخول"></div>
           <div class="form-group"><label for="nu-pass">كلمة المرور</label><input class="form-control" id="nu-pass" type="password" required minlength="4" autocomplete="new-password" placeholder="4 أحرف على الأقل"></div>
           <div class="form-group"><label for="nu-role">الدور</label><select class="form-control" id="nu-role">${roleOpts}</select></div>
+          <div class="form-group"><label for="nu-dept">القسم العلمي <span class="text-muted">(للمرشد / المنسق — يحدد نطاق ما يراه)</span></label><select class="form-control" id="nu-dept"><option value="">— بدون قسم محدد —</option>${deptList().map(d => `<option value="${d.id}">${d.nameAr}</option>`).join('')}</select></div>
           <div class="form-group"><label for="nu-code">الكود / المعرف الأكاديمي <span class="text-muted">(اختياري)</span></label><input class="form-control" id="nu-code" autocomplete="off" placeholder="للطالب عند الحاجة"></div>
           <div class="form-group"><label for="nu-phone">رقم الهاتف <span class="text-muted">(اختياري)</span></label><input class="form-control" id="nu-phone" type="tel" inputmode="tel" placeholder="01xxxxxxxxx"></div>
         </div>
@@ -4888,11 +4937,12 @@ ${coverPage}${pages}
     const role = document.getElementById('nu-role')?.value;
     const code = (document.getElementById('nu-code')?.value || '').trim();
     const phone = (document.getElementById('nu-phone')?.value || '').trim();
+    const dept = document.getElementById('nu-dept')?.value || '';
     if (!name || !username || !password || !role) return toast('أكمل الاسم واسم المستخدم وكلمة المرور والدور', 'err');
     if (password.length < 4) return toast('كلمة المرور يجب أن تكون 4 أحرف على الأقل', 'err');
     if (!/^[^\s]+$/.test(username)) return toast('اسم المستخدم لا يجب أن يحتوي على مسافات', 'err');
     if (window.DB && DB.isOnline()) {
-      const res = await DB.createUser({ username, password, role, name, code: code || (role === 'student' ? username : undefined), phone });
+      const res = await DB.createUser({ username, password, role, name, code: code || (role === 'student' ? username : undefined), phone, dept: dept || undefined });
       if (!res.ok) return toast(res.error || 'فشل الإنشاء على السحابة', 'err');
       toast('تم إنشاء المستخدم على السحابة');
       renderUsersMgmt();
@@ -4900,7 +4950,7 @@ ${coverPage}${pages}
     }
     const users = load('users', []);
     if (users.some(u => u.username === username)) return toast('اسم المستخدم موجود', 'err');
-    const nu = { username, role, name, code: code || (role === 'student' ? username : undefined), phone, is_active: true, createdAt: new Date().toISOString() };
+    const nu = { username, role, name, code: code || (role === 'student' ? username : undefined), phone, dept: dept || undefined, is_active: true, createdAt: new Date().toISOString() };
     await setUserPassword(nu, password);
     users.push(nu);
     save('users', users);
@@ -4908,8 +4958,13 @@ ${coverPage}${pages}
     renderUsersMgmt();
   }
 
-  function renderExportPrint() {
-    const all = load('requests', []).filter(r => r.status !== 'rejected');
+  async function renderExportPrint() {
+    /* Round 10: التصدير مقيّد بالنطاق — لا تُصدَّر إلا طلبات ضمن نطاق المستخدم،
+       ويُقرأ من قاعدة البيانات في وضع الخادم بدل التخزين المحلي. */
+    let all = [];
+    if (window.DB && DB.isOnline()) { try { all = await DB.listApplications({}); } catch (_) { all = []; } }
+    else all = load('requests', []);
+    all = all.filter(r => r.status !== 'rejected' && canViewRequest(r));
     document.getElementById('export-list').innerHTML = all.map(r => {
       const st = statusInfo(r);
       return `<label class="list-item" style="cursor:pointer">
@@ -4923,11 +4978,16 @@ ${coverPage}${pages}
     }).join('') || '<div class="empty">لا طلبات</div>';
   }
 
-  function exportPDF() {
+  async function exportPDF() {
     if (!can('export.pdf') && currentUser.role !== 'admin' && currentUser.role !== 'affairs') return toast('ليس لديك صلاحية التصدير', 'err');
     const ids = [...document.querySelectorAll('.exp-cb:checked')].map(c => c.value);
     if (!ids.length) return toast('اختر طلبات', 'err');
-    const requests = load('requests', []).filter(r => ids.includes(r.id));
+    /* Round 10: لا يُصدَّر طلب خارج النطاق حتى لو اختاره المستخدم بطريقة ما. */
+    let requests = [];
+    if (window.DB && DB.isOnline()) { try { requests = (await DB.listApplications({})).filter(r => ids.includes(r.id)); } catch (_) { requests = []; } }
+    else requests = load('requests', []).filter(r => ids.includes(r.id));
+    requests = requests.filter(r => canViewRequest(r));
+    if (!requests.length) return toast('لا توجد طلبات ضمن نطاقك للتصدير', 'err');
     const origin = location.origin + location.pathname.replace(/\/[^/]*$/, '/');
     const uniLogo = origin + 'assets/13-university-logo.png';
     const facLogo = origin + 'assets/8-faculty-logo.png';
@@ -5539,7 +5599,7 @@ ${coverPage}${pages}
     toggleFormsCategory, addDropContinueFromInstructions, addDropBack,
     addAddDropRow: addDropRow, onAddDropCoursePick, removeAddDropRow, updateAddDropProgramVisibility,
     addDropValidateData, addDropValidateCourses, updateAddDropPrograms, submitAddDrop, saveAddDropDraft, printAddDropRequest, printAddDropCurrent,
-    viewRequest, process, goBackDetail, loadStore: load, saveStore: save, statusInfo, progressHTML, canAction, wfLevel, notifyRoute, roleName, loadRoles,
+    viewRequest, process, goBackDetail, loadStore: load, saveStore: save, statusInfo, progressHTML, canAction, canViewRequest, wfLevel, notifyRoute, roleName, loadRoles,
     addGPARow, updateGPAPreview, gpaSetMode, gpaExcelPick, gpaExcelApply, gpaExcelClear, gpaSelectSection, gpaSelectProgram, gpaAddTerm, gpaRemoveTerm, gpaTermChange, gpaDraftChange, gpaCommitCourse, gpaRemoveCourse, gpaAddAcademicYear, gpaRemoveAcademicYear,
     togglePeriod, assignOne, bulkAssign,
     changePassword, doStudentSearch, showStudentDetail, exportPDF,
